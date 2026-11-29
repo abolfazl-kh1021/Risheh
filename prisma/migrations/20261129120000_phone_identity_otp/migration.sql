@@ -1,7 +1,7 @@
 -- Phone-identity auth + demo OTP (2026-11-29)
 -- 1) Email becomes optional contact info; the mobile number is the login identity.
 ALTER TABLE "users" ALTER COLUMN "email" DROP NOT NULL;
-CREATE UNIQUE INDEX "users_email_key" ON "users"("email");
+CREATE UNIQUE INDEX IF NOT EXISTS "users_email_key" ON "users"("email");
 CREATE UNIQUE INDEX "users_phone_key" ON "users"("phone");
 
 -- 2) Demo OTP codes for phone registration (code shown on screen — demo mode).
