@@ -12,6 +12,7 @@ import {
   verifyPassword,
 } from "@/lib/session";
 import { toEnDigits } from "@/lib/fa";
+import { notifyAdmins } from "@/lib/notifications";
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string };
 
@@ -212,6 +213,15 @@ export async function completeRegisterAction(input: {
   }
   await db.phoneOtp.update({ where: { id: otp.id }, data: { consumed: true } });
   await createSession(user.id);
+  await notifyAdmins({
+    icon: "person_add",
+    title: role === "ARTISAN" ? "درخواست عضویت استادکار جدید" : "کاربر جدید ثبت‌نام کرد",
+    body:
+      role === "ARTISAN"
+        ? `${payload.name} با شماره ${phone} درخواست پیوستن به گنجینه را ثبت کرد؛ در صف بررسی است.`
+        : `${payload.name} با شماره ${phone} به خانواده ریشه پیوست.`,
+    linkView: "admin",
+  });
   return {
     ok: true,
     role,
@@ -250,6 +260,85 @@ export async function loginAction(input: z.input<typeof loginSchema>): Promise<A
   if (!verifyPassword(parsed.data.password, user.passwordHash)) {
     return { ok: false, error: "شماره موبایل یا گذرواژه نادرست است." };
   }
+  await createSession(user.id);
+  return { ok: true };
+}
+
+// ---------- Login with one-time code (demo OTP — registered phones only) ----------
+
+/**
+ * Step 1 of code-login — the phone number MUST already be registered (rule #4:
+ * only registered numbers can sign in). Because no SMS provider is configured,
+ * the 6-digit code is returned and shown on screen, clearly labeled as demo.
+ */
+export async function requestLoginOtpAction(input: {
+  phone: string;
+}): Promise<{ ok: true; demoCode: string; expiresInSec: number; message: string } | { ok: false; error: string }> {
+  if (!rateLimit("login-otp", 8, 60_000)) {
+    return { ok: false, error: "درخواست کد بیش از حد مجاز است؛ یک دقیقه بعد تلاش کنید." };
+  }
+  const phone = normalizePhone(input.phone ?? "");
+  if (!phone) return { ok: false, error: "شماره موبایل معتبر نیست (مثال: 09123456789)" };
+
+  const user = await db.user.findUnique({ where: { phone }, select: { id: true, name: true } });
+  if (!user) {
+    return {
+      ok: false,
+      error: "این شماره در ریشه ثبت‌نام نکرده است؛ ابتدا از بخش «ایجاد حساب کاربری» عضو شوید.",
+    };
+  }
+
+  const code = String(randomInt(100000, 999999));
+  await db.phoneOtp.updateMany({
+    where: { phone, purpose: "LOGIN", consumed: false },
+    data: { consumed: true },
+  });
+  await db.phoneOtp.create({
+    data: {
+      phone,
+      codeHash: hashCode(code),
+      purpose: "LOGIN",
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+    },
+  });
+  return {
+    ok: true,
+    demoCode: code,
+    expiresInSec: 300,
+    message: "حالت نمایشی: سرویس پیامک پیکربندی نشده است؛ کد ورود به‌جای ارسال پیامک همین‌جا نمایش داده می‌شود.",
+  };
+}
+
+/** Step 2 of code-login — verify the OTP and open the session. */
+export async function completeLoginOtpAction(input: { phone: string; code: string }): Promise<ActionResult> {
+  if (!rateLimit("login-otp-complete", 20, 60_000)) {
+    return { ok: false, error: "تلاش‌های بیش از حد مجاز؛ یک دقیقه بعد تلاش کنید." };
+  }
+  const phone = normalizePhone(input.phone ?? "");
+  const code = toEnDigits(input.code ?? "").trim();
+  if (!phone) return { ok: false, error: "شماره موبایل معتبر نیست." };
+  if (!/^\d{6}$/.test(code)) return { ok: false, error: "کد تایید باید ۶ رقم باشد." };
+
+  const otp = await db.phoneOtp.findFirst({
+    where: { phone, consumed: false, purpose: "LOGIN", expiresAt: { gt: new Date() } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!otp) {
+    return { ok: false, error: "کد فعالی برای این شماره یافت نشد؛ دوباره کد بگیرید." };
+  }
+  if (otp.attempts >= 5) {
+    await db.phoneOtp.update({ where: { id: otp.id }, data: { consumed: true } });
+    return { ok: false, error: "تعداد تلاش‌های کد بیش از حد مجاز بود؛ کد جدید بگیرید." };
+  }
+  if (!verifyHashedCode(code, otp.codeHash)) {
+    await db.phoneOtp.update({ where: { id: otp.id }, data: { attempts: { increment: 1 } } });
+    return { ok: false, error: "کد وارد‌شده نادرست است." };
+  }
+
+  const user = await db.user.findUnique({ where: { phone }, select: { id: true } });
+  if (!user) return { ok: false, error: "این شماره ثبت‌نام نکرده است؛ ابتدا عضو شوید." };
+
+  await db.phoneOtp.update({ where: { id: otp.id }, data: { consumed: true } });
   await createSession(user.id);
   return { ok: true };
 }

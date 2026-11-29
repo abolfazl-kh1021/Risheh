@@ -7,6 +7,8 @@ import { db, dbTx } from "@/lib/db";
 import { getCurrentUser, rateLimit } from "@/lib/session";
 import { invalidatePublicCatalog } from "@/lib/data";
 import { evaluateDiscountForCheckout } from "@/lib/discount-engine";
+import { notifyAdmins, notifySeller } from "@/lib/notifications";
+import { ORDER_STATUS_FA } from "@/lib/fa";
 import type { ActionResult } from "@/lib/actions/auth";
 
 /**
@@ -399,6 +401,24 @@ export async function verifyDemoPaymentAction(
 
   invalidatePublicCatalog(); // stock changed on payment
   revalidatePath("/");
+  if (outcome === "SUCCESS") {
+    // Site-events feed: order paid → admins + every artisan with items in it
+    await notifyAdmins({
+      icon: "receipt_long",
+      title: "سفارش جدید پرداخت شد",
+      body: `سفارش ${payment.order.orderNumber} به مبلغ ${payment.order.total.toLocaleString("fa-IR")} تومان تایید و در صف آماده‌سازی قرار گرفت.`,
+      linkView: "admin",
+    });
+    const sellerIds = [...new Set(payment.order.items.map((i) => i.sellerId))];
+    for (const sellerId of sellerIds) {
+      await notifySeller(sellerId, {
+        icon: "shopping_bag",
+        title: "سفارش جدید برای کارگاه شما",
+        body: `سفارش ${payment.order.orderNumber} پرداخت شد؛ اقلام کارگاه شما در صف آماده‌سازی است.`,
+        linkView: "orders",
+      });
+    }
+  }
   return {
     ok: true,
     status: outcome,
@@ -522,5 +542,27 @@ export async function updateOrderStatusAction(
   });
 
   revalidatePath("/");
+
+  // Site-events feed: status transitions reach the other side of the order.
+  const statusFa = ORDER_STATUS_FA[parsed.data.status] ?? parsed.data.status;
+  if (user.role === "ADMIN") {
+    const sellerIds = [...new Set(order.items.map((i) => i.sellerId))];
+    for (const sellerId of sellerIds) {
+      await notifySeller(sellerId, {
+        icon: "local_shipping",
+        title: "وضعیت سفارش تغییر کرد",
+        body: `مدیریت ریشه وضعیت سفارش ${order.orderNumber} را به «${statusFa}» تغییر داد.`,
+        linkView: "orders",
+      });
+    }
+  } else {
+    await notifyAdmins({
+      icon: "local_shipping",
+      title: "تغییر وضعیت سفارش توسط استادکار",
+      body: `${user.shopTitle || user.name} وضعیت سفارش ${order.orderNumber} را به «${statusFa}» تغییر داد.`,
+      linkView: "admin",
+    });
+  }
+
   return { ok: true, message: "وضعیت سفارش به‌روزرسانی شد." };
 }

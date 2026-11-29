@@ -55,6 +55,7 @@ async function main() {
   await db.category.deleteMany();
   await db.session.deleteMany();
   await db.phoneOtp.deleteMany();
+  await db.notification.deleteMany();
   await db.user.deleteMany();
 
   // ---------------- Users ----------------
@@ -910,6 +911,31 @@ async function main() {
     data: [
       { actor: "admin@risheh.ir", action: "DISCOUNT_CAMPAIGN_CREATE", target: yaldaCampaign.title, detail: "شب یلدا — ۶ اثر منتخب استادکاران" },
       { actor: "admin@risheh.ir", action: "DISCOUNT_CODE_CREATE", target: "YALDA-1405", detail: "۱۵٪ با سقف ۸۰۰٬۰۰۰ تومان" },
+    ],
+  });
+
+  // ---------------- In-site notifications (site-events feed samples) ----------------
+  await db.notification.createMany({
+    data: [
+      {
+        audience: "ADMIN",
+        icon: "info",
+        title: "سامانه اعلان‌ها فعال شد",
+        body: "از این پس سفارش‌ها، دیدگاه‌ها، ثبت‌نام‌ها و درخواست‌های سایت همین‌جا برای شما نمایش داده می‌شود.",
+      },
+      {
+        audience: "ADMIN",
+        icon: "brush",
+        title: "اثر جدید در صف کارشناسی",
+        body: "اثری از کارگاه برای بررسی و صدور شناسنامه ارسال شده است.",
+      },
+      {
+        audience: "SELLER",
+        sellerId: artisan.id,
+        icon: "shopping_bag",
+        title: "سفارش جدید برای کارگاه شما",
+        body: "سفارش پرداخت‌شده جدید در صف آماده‌سازی است.",
+      },
     ],
   });
 

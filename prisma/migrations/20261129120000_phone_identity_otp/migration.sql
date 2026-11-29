@@ -1,6 +1,8 @@
 -- Phone-identity auth + demo OTP (2026-11-29)
 -- 1) Email becomes optional contact info; the mobile number is the login identity.
 ALTER TABLE "users" ALTER COLUMN "email" DROP NOT NULL;
+-- "users_email_key" unique index already exists (created in 20261118183627_postgres_init);
+-- IF NOT EXISTS keeps this migration safe on every environment.
 CREATE UNIQUE INDEX IF NOT EXISTS "users_email_key" ON "users"("email");
 CREATE UNIQUE INDEX "users_phone_key" ON "users"("phone");
 

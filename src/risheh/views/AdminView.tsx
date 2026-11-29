@@ -14,6 +14,7 @@ import {
 import type { AppData } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AdminDiscountsSection } from "@/risheh/views/AdminDiscountsSection";
+import { NotificationsBar } from "@/components/layout/NotificationsBar";
 
 type Props = { data: AppData; navigate: (to: string) => void; refresh: () => void };
 
@@ -79,6 +80,9 @@ export function AdminView({ data, navigate, refresh }: Props) {
           نشست مدیریتی فعال
         </span>
       </div>
+
+      {/* Site-events feed — every site event for the admin, with read/delete */}
+      <NotificationsBar notifications={data.notifications ?? []} refresh={refresh} title="اعلان‌های مدیریت — رویدادهای سایت" />
 
       <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 mt-4">
         {/* Sidebar */}

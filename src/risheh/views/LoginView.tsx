@@ -8,6 +8,8 @@ import {
   loginAction,
   requestRegisterOtpAction,
   completeRegisterAction,
+  requestLoginOtpAction,
+  completeLoginOtpAction,
 } from "@/lib/actions/auth";
 import type { AppData } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -41,10 +43,14 @@ export function LoginView({ navigate, refresh }: Props) {
   const [mainTab, setMainTab] = useState<"login" | "register">("login");
   const [busy, setBusy] = useState(false);
 
-  // login fields
+  // login fields — two methods: password or one-time code (demo OTP)
+  const [loginMethod, setLoginMethod] = useState<"password" | "code">("password");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [showPwd, setShowPwd] = useState(false);
+  const [loginOtpStep, setLoginOtpStep] = useState<"phone" | "code">("phone");
+  const [loginDemoCode, setLoginDemoCode] = useState<string | null>(null);
+  const [loginOtpInput, setLoginOtpInput] = useState("");
 
   // register fields
   const [rName, setRName] = useState("");
@@ -52,6 +58,8 @@ export function LoginView({ navigate, refresh }: Props) {
   const [rEmail, setREmail] = useState("");
   const [rPwd, setRPwd] = useState("");
   const [rPwd2, setRPwd2] = useState("");
+  const [rShowPwd, setRShowPwd] = useState(false);
+  const [rShowPwd2, setRShowPwd2] = useState(false);
   const [rWorkshop, setRWorkshop] = useState("");
   const [rProvince, setRProvince] = useState("");
   const [agree, setAgree] = useState(false);
@@ -71,6 +79,30 @@ export function LoginView({ navigate, refresh }: Props) {
   const doLogin = async () => {
     setBusy(true);
     const res = await loginAction({ phone, password });
+    setBusy(false);
+    if (res.ok) afterAuth();
+    else toast({ title: "ورود ناموفق", description: res.error, variant: "destructive" });
+  };
+
+  /** Login with code, step 1 — get the demo OTP for a REGISTERED number. */
+  const requestLoginOtp = async () => {
+    setBusy(true);
+    const res = await requestLoginOtpAction({ phone });
+    setBusy(false);
+    if (res.ok) {
+      setLoginDemoCode(res.demoCode);
+      setLoginOtpInput("");
+      setLoginOtpStep("code");
+      toast({ title: "کد ورود (نمایشی)", description: res.message });
+    } else {
+      toast({ title: "ورود با کد ناموفق", description: res.error, variant: "destructive" });
+    }
+  };
+
+  /** Login with code, step 2 — verify and enter the panel. */
+  const completeLoginOtp = async () => {
+    setBusy(true);
+    const res = await completeLoginOtpAction({ phone, code: loginOtpInput });
     setBusy(false);
     if (res.ok) afterAuth();
     else toast({ title: "ورود ناموفق", description: res.error, variant: "destructive" });
@@ -168,7 +200,7 @@ export function LoginView({ navigate, refresh }: Props) {
             </h2>
             <p className="text-sm text-on-surface-variant mt-1">
               {mainTab === "login"
-                ? "با شماره موبایل ثبت‌شده و گذرواژه خود وارد شوید."
+                ? "با شماره موبایل ثبت‌شده — با گذرواژه یا کد یکبارمصرف نمایشی — وارد شوید."
                 : "با شماره موبایل حساب بسازید؛ کد تایید نمایشی همین‌جا نمایش داده می‌شود."}
             </p>
           </div>
@@ -250,63 +282,210 @@ export function LoginView({ navigate, refresh }: Props) {
 
           {mainTab === "login" && (
             <div className="flex flex-col gap-4">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void doLogin();
-                }}
-                className="flex flex-col gap-4"
-              >
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs font-bold text-on-surface-variant">شماره موبایل (ثبت‌شده در ریشه)</span>
-                  <div className="relative">
-                    <input
-                      inputMode="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="09123456789"
-                      dir="ltr"
-                      className="w-full bg-surface-container-low rounded-xl py-2.5 pr-9 pl-9 text-sm border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary text-left"
-                    />
-                    <MSymbol name="phone_iphone" size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-outline" />
-                  </div>
-                </label>
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-xs font-bold text-on-surface-variant">کلمه عبور</span>
-                  <div className="relative">
-                    <input
-                      type={showPwd ? "text" : "password"}
-                      required
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="w-full bg-surface-container-low rounded-xl py-2.5 pr-9 pl-10 text-sm border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary"
-                    />
-                    <MSymbol name="lock" size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-outline" />
-                    <button
-                      type="button"
-                      onClick={() => setShowPwd((v) => !v)}
-                      aria-label="نمایش/پنهان‌سازی کلمه عبور"
-                      className="absolute left-3 text-outline hover:text-on-surface transition-colors p-1"
-                    >
-                      <MSymbol name={showPwd ? "visibility_off" : "visibility"} size={18} />
-                    </button>
-                  </div>
-                </label>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="w-full py-3.5 px-6 rounded-lg bg-primary-container text-on-primary text-sm font-bold hover:bg-secondary transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
+              {/* Login method chooser — password or one-time code (demo) */}
+              <div>
+                <p className="text-xs font-bold text-on-surface-variant mb-2">روش ورود:</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="tablist" aria-label="روش ورود">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={loginMethod === "password"}
+                    onClick={() => setLoginMethod("password")}
+                    className={cn(
+                      "flex items-center justify-center gap-2 p-2.5 rounded-lg border-2 transition-all text-xs font-bold",
+                      loginMethod === "password"
+                        ? "bg-surface-container-lowest border-primary text-primary shadow-sm"
+                        : "bg-surface-container-lowest/60 border-transparent text-on-surface-variant hover:border-outline-variant"
+                    )}
+                  >
+                    <MSymbol name="lock" size={17} />
+                    ورود با رمز عبور
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={loginMethod === "code"}
+                    onClick={() => {
+                      setLoginMethod("code");
+                      setLoginOtpStep("phone");
+                      setLoginDemoCode(null);
+                      setLoginOtpInput("");
+                    }}
+                    className={cn(
+                      "flex items-center justify-center gap-2 p-2.5 rounded-lg border-2 transition-all text-xs font-bold",
+                      loginMethod === "code"
+                        ? "bg-surface-container-lowest border-primary text-primary shadow-sm"
+                        : "bg-surface-container-lowest/60 border-transparent text-on-surface-variant hover:border-outline-variant"
+                    )}
+                  >
+                    <MSymbol name="sms" size={17} />
+                    ورود با کد (نمایشی)
+                  </button>
+                </div>
+              </div>
+
+              {loginMethod === "password" ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void doLogin();
+                  }}
+                  className="flex flex-col gap-4"
                 >
-                  <MSymbol name="door_open" size={18} />
-                  {busy ? "در حال ورود…" : "ورود به گنجینه ریشه"}
-                </button>
-                <p className="text-[11px] text-on-surface-variant flex items-start gap-1.5">
-                  <MSymbol name="info" size={14} className="shrink-0 mt-0.5 text-secondary" />
-                  تنها شماره‌هایی که قبلاً ثبت‌نام کرده باشند می‌توانند وارد شوند؛ برای شماره جدید از تب «ایجاد حساب کاربری» استفاده کنید.
-                </p>
-              </form>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-bold text-on-surface-variant">شماره موبایل (ثبت‌شده در ریشه)</span>
+                    <div className="relative">
+                      <input
+                        inputMode="tel"
+                        required
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="09123456789"
+                        dir="ltr"
+                        className="w-full bg-surface-container-low rounded-xl py-2.5 pr-9 pl-9 text-sm border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary text-left"
+                      />
+                      <MSymbol name="phone_iphone" size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-outline" />
+                    </div>
+                  </label>
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-xs font-bold text-on-surface-variant">کلمه عبور</span>
+                    <div className="relative">
+                      <input
+                        type={showPwd ? "text" : "password"}
+                        required
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full bg-surface-container-low rounded-xl py-2.5 pr-9 pl-10 text-sm border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                      <MSymbol name="lock" size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-outline" />
+                      <button
+                        type="button"
+                        onClick={() => setShowPwd((v) => !v)}
+                        aria-label="نمایش/پنهان‌سازی کلمه عبور"
+                        className="absolute left-3 text-outline hover:text-on-surface transition-colors p-1"
+                      >
+                        <MSymbol name={showPwd ? "visibility_off" : "visibility"} size={18} />
+                      </button>
+                    </div>
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="w-full py-3.5 px-6 rounded-lg bg-primary-container text-on-primary text-sm font-bold hover:bg-secondary transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    <MSymbol name="door_open" size={18} />
+                    {busy ? "در حال ورود…" : "ورود به گنجینه ریشه"}
+                  </button>
+                  <p className="text-[11px] text-on-surface-variant flex items-start gap-1.5">
+                    <MSymbol name="info" size={14} className="shrink-0 mt-0.5 text-secondary" />
+                    تنها شماره‌هایی که قبلاً ثبت‌نام کرده باشند می‌توانند وارد شوند؛ برای شماره جدید از تب «ایجاد حساب کاربری» استفاده کنید.
+                  </p>
+                </form>
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {loginOtpStep === "phone" ? (
+                    <>
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-xs font-bold text-on-surface-variant">شماره موبایل ثبت‌شده</span>
+                        <div className="relative">
+                          <input
+                            inputMode="tel"
+                            required
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            placeholder="09123456789"
+                            dir="ltr"
+                            className="w-full bg-surface-container-low rounded-xl py-2.5 pr-9 pl-9 text-sm border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary text-left"
+                          />
+                          <MSymbol name="phone_iphone" size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-outline" />
+                        </div>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void requestLoginOtp()}
+                        disabled={busy || !phone.trim()}
+                        className="w-full py-3.5 px-6 rounded-lg bg-primary-container text-on-primary text-sm font-bold hover:bg-secondary transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
+                      >
+                        <MSymbol name="sms" size={18} />
+                        {busy ? "در حال ارسال کد…" : "دریافت کد ورود و ادامه"}
+                      </button>
+                      <p className="text-[11px] text-on-surface-variant flex items-start gap-1.5">
+                        <MSymbol name="info" size={14} className="shrink-0 mt-0.5 text-secondary" />
+                        کد ورود تنها برای شماره‌هایی صادر می‌شود که قبلاً در ریشه ثبت‌نام کرده باشند.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      {/* Demo OTP — shown on screen instead of SMS, clearly labeled */}
+                      <div className="rounded-2xl border-2 border-dashed border-secondary/60 bg-secondary/10 p-5 text-center">
+                        <p className="text-xs font-bold text-secondary flex items-center justify-center gap-1.5">
+                          <MSymbol name="science" size={16} />
+                          حالت نمایشی — کد ورود به‌جای پیامک همین‌جا نمایش داده می‌شود
+                        </p>
+                        <p className="text-[11px] text-on-surface-variant mt-1">
+                          در نسخه واقعی، این کد به شماره <span dir="ltr" className="font-bold">{phone}</span> پیامک می‌شود.
+                        </p>
+                        <div
+                          dir="ltr"
+                          className="mt-3 inline-block bg-surface-bright border border-secondary/40 rounded-xl px-6 py-3 text-2xl font-black tracking-[0.5em] text-primary shadow-sm select-all"
+                        >
+                          {loginDemoCode}
+                        </div>
+                        <p className="text-[10px] text-outline mt-2">اعتبار کد: ۵ دقیقه</p>
+                      </div>
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-xs font-bold text-on-surface-variant">کد ورود ۶ رقمی را وارد کنید</span>
+                        <div className="relative">
+                          <input
+                            inputMode="numeric"
+                            required
+                            maxLength={6}
+                            value={loginOtpInput}
+                            onChange={(e) => setLoginOtpInput(e.target.value.replace(/\D/g, ""))}
+                            placeholder="______"
+                            dir="ltr"
+                            className="w-full bg-surface-container-low rounded-xl py-3 px-4 text-lg tracking-[0.4em] text-center font-bold border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary"
+                          />
+                          <MSymbol name="password" size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-outline" />
+                        </div>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => void completeLoginOtp()}
+                        disabled={busy || loginOtpInput.length !== 6}
+                        className="w-full py-3.5 px-6 rounded-lg bg-primary-container text-on-primary text-sm font-bold hover:bg-secondary transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
+                      >
+                        <MSymbol name="door_open" size={18} />
+                        {busy ? "در حال ورود…" : "تایید کد و ورود به پنل"}
+                      </button>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLoginOtpStep("phone");
+                            setLoginDemoCode(null);
+                            setLoginOtpInput("");
+                          }}
+                          className="text-on-surface-variant hover:text-primary flex items-center gap-1"
+                        >
+                          <MSymbol name="arrow_back" size={14} />
+                          تغییر شماره
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void requestLoginOtp()}
+                          disabled={busy}
+                          className="text-secondary hover:text-primary flex items-center gap-1 disabled:opacity-60"
+                        >
+                          <MSymbol name="refresh" size={14} />
+                          ارسال دوباره کد
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
 
               {/* Demo accounts — clearly labeled */}
               <div className="rounded-2xl border border-secondary/30 bg-secondary/5 p-4">
@@ -322,6 +501,7 @@ export function LoginView({ navigate, refresh }: Props) {
                       onClick={() => {
                         setPhone(a.phone);
                         setPassword("risheh1403");
+                        setLoginMethod("password");
                       }}
                       className="bg-surface-bright rounded-lg px-2 py-1.5 border border-outline-variant/40 hover:border-secondary text-right"
                     >
@@ -423,30 +603,46 @@ export function LoginView({ navigate, refresh }: Props) {
                   <span className="text-xs font-bold text-on-surface-variant">تعیین کلمه عبور امن</span>
                   <div className="relative">
                     <input
-                      type="password"
+                      type={rShowPwd ? "text" : "password"}
                       required
                       minLength={8}
                       value={rPwd}
                       onChange={(e) => setRPwd(e.target.value)}
                       placeholder="حداقل ۸ نویسه"
-                      className="w-full bg-surface-container-low rounded-xl py-2.5 pr-9 pl-3 text-sm border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary"
+                      className="w-full bg-surface-container-low rounded-xl py-2.5 pr-9 pl-10 text-sm border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary"
                     />
                     <MSymbol name="lock" size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-outline" />
+                    <button
+                      type="button"
+                      onClick={() => setRShowPwd((v) => !v)}
+                      aria-label="نمایش/پنهان‌سازی کلمه عبور"
+                      className="absolute left-3 text-outline hover:text-on-surface transition-colors p-1"
+                    >
+                      <MSymbol name={rShowPwd ? "visibility_off" : "visibility"} size={18} />
+                    </button>
                   </div>
                 </label>
                 <label className="flex flex-col gap-1.5">
                   <span className="text-xs font-bold text-on-surface-variant">تکرار کلمه عبور</span>
                   <div className="relative">
                     <input
-                      type="password"
+                      type={rShowPwd2 ? "text" : "password"}
                       required
                       minLength={8}
                       value={rPwd2}
                       onChange={(e) => setRPwd2(e.target.value)}
                       placeholder="تکرار گذرواژه"
-                      className="w-full bg-surface-container-low rounded-xl py-2.5 pr-9 pl-3 text-sm border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary"
+                      className="w-full bg-surface-container-low rounded-xl py-2.5 pr-9 pl-10 text-sm border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary"
                     />
                     <MSymbol name="lock_reset" size={18} className="absolute right-3 top-1/2 -translate-y-1/2 text-outline" />
+                    <button
+                      type="button"
+                      onClick={() => setRShowPwd2((v) => !v)}
+                      aria-label="نمایش/پنهان‌سازی تکرار کلمه عبور"
+                      className="absolute left-3 text-outline hover:text-on-surface transition-colors p-1"
+                    >
+                      <MSymbol name={rShowPwd2 ? "visibility_off" : "visibility"} size={18} />
+                    </button>
                   </div>
                 </label>
               </div>

@@ -346,6 +346,46 @@
   font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 24;
 }
 
+/* ---------------- Site scrollbar (risheh palette) ----------------
+ * The right-hand page scrollbar is themed with the brand tones:
+ * teal thumb (#186969 → #0f3d3a) on a warm cream track (#f5ede0). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #186969 #f5ede0;
+}
+::-webkit-scrollbar {
+  width: 11px;
+  height: 11px;
+}
+::-webkit-scrollbar-track {
+  background: #f5ede0;
+}
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #186969 0%, #0f3d3a 100%);
+  border-radius: 999px;
+  border: 2px solid #f5ede0;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #0f3d3a;
+}
+::-webkit-scrollbar-corner {
+  background: #f5ede0;
+}
+
+/* ---------------- Image download protection ----------------
+ * Pairs with components/storefront/ImageProtection.tsx:
+ * disables long-press callouts, image dragging and text selection over
+ * product imagery on every device. */
+img {
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+  -khtml-user-drag: none;
+  -moz-user-drag: none;
+  -o-user-drag: none;
+  user-drag: none;
+  user-select: none;
+}
+
 /* ---------------- Ornamental & craft utilities (verbatim from source) ---------------- */
 .ornament-line {
   display: flex;

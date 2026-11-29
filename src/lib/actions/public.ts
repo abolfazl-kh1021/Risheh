@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db, dbRetry } from "@/lib/db";
 import { rateLimit } from "@/lib/session";
 import { toEnDigits as toEnDigitsSafe } from "@/lib/fa";
+import { notifyAdmins } from "@/lib/notifications";
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; error: string };
 
@@ -31,6 +32,12 @@ export async function sendContactMessageAction(
       subject: parsed.data.subject || null,
       message: parsed.data.message.trim(),
     },
+  });
+  await notifyAdmins({
+    icon: "support_agent",
+    title: "پیام جدید در پشتیبانی",
+    body: `${parsed.data.name.trim()}${parsed.data.subject ? ` — ${parsed.data.subject}` : ""} پیامی برای کارشناسان ریشه فرستاد؛ در بخش پشتیبانی بررسی کنید.`,
+    linkView: "admin",
   });
   return {
     ok: true,

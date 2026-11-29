@@ -89,7 +89,12 @@ export function ProductCard({
           <span className="text-[11px] font-bold text-on-tertiary-container bg-tertiary-fixed/60 rounded-full px-2.5 py-1">
             {artwork.categoryTitle}
           </span>
-          <RatingStars rating={artwork.rating} />
+          {/* Real review count only — artworks with no comments show no fake stars */}
+          {artwork.ratingCount > 0 ? (
+            <RatingStars rating={artwork.rating} />
+          ) : (
+            <span className="text-[11px] text-outline">بدون امتیاز</span>
+          )}
         </div>
         <button
           onClick={() => onNavigate(`product/${artwork.id}`)}

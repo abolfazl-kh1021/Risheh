@@ -274,11 +274,19 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
               </button>
             </p>
             <div className="flex items-center gap-2">
-              <RatingStars rating={artwork.rating} />
-              <span className="text-outline-variant">|</span>
-              <span className="text-xs text-on-surface-variant">
-                ({faNum(artwork.ratingCount)} نظر ثبت‌شده خریداران و کارشناسان)
-              </span>
+              {artwork.ratingCount > 0 ? (
+                <>
+                  <RatingStars rating={artwork.rating} />
+                  <span className="text-outline-variant">|</span>
+                  <span className="text-xs text-on-surface-variant">
+                    ({faNum(artwork.ratingCount)} نظر ثبت‌شده خریداران)
+                  </span>
+                </>
+              ) : (
+                <span className="text-xs text-on-surface-variant">
+                  هنوز دیدگاهی برای این اثر ثبت نشده است — نخستین تجربه را شما بنویسید.
+                </span>
+              )}
             </div>
 
             {/* Price */}
@@ -438,7 +446,7 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
               >
                 <MSymbol name={t.icon} size={18} />
                 {t.label}
-                {t.id === "reviews" && ` (${faNum(artwork.reviews.length || artwork.ratingCount)})`}
+                {t.id === "reviews" && ` (${faNum(artwork.reviews.length)})`}
               </button>
             ))}
           </div>

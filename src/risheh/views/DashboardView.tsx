@@ -4,6 +4,7 @@ import { MSymbol } from "@/components/icons";
 import { faNum, faPrice, faDateTime, ORDER_STATUS_FA } from "@/lib/fa";
 import type { AppData } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { NotificationsBar } from "@/components/layout/NotificationsBar";
 
 type Props = { data: AppData; navigate: (to: string) => void; refresh: () => void };
 
@@ -116,6 +117,9 @@ function ArtisanDashboard({ data, navigate, refresh }: Props) {
           ثبت و عرضه اثر جدید
         </button>
       </div>
+
+      {/* Site-events feed — every site event for this workshop, with read/delete */}
+      <NotificationsBar notifications={data.notifications ?? []} refresh={refresh} title="اعلان‌های کارگاه شما — رویدادهای سایت" />
 
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mt-4">

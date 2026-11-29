@@ -496,3 +496,28 @@ model DiscountArtwork {
   @@index([artworkId])
   @@map("discount_artworks")
 }
+
+// ============ In-site notifications (admin & artisan event feed) ============
+
+/**
+ * Site events feed for the admin panel and the artisan dashboard:
+ * new orders, reviews, registrations, verification decisions, settlements…
+ * Each row targets either every admin (audience=ADMIN) or one artisan
+ * (audience=SELLER + sellerId). Read/delete is managed from the UI.
+ */
+model Notification {
+  id        String   @id @default(cuid())
+  audience  String // ADMIN | SELLER
+  sellerId  String? // recipient artisan (audience=SELLER)
+  icon      String   @default("notifications") // Material Symbol name
+  title     String
+  body      String?
+  linkView  String? // optional in-app view to open (admin, orders, artworks…)
+  linkParam String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([audience, sellerId, read])
+  @@index([createdAt])
+  @@map("notifications")
+}

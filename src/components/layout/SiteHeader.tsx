@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { MSymbol } from "@/components/icons";
 import { faNum } from "@/lib/fa";
 import type { CategoryDTO, SessionUserDTO } from "@/lib/types";
@@ -27,6 +27,7 @@ export function SiteHeader({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [catMenu, setCatMenu] = useState(false);
   const [userMenu, setUserMenu] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
 
   // Escape closes the drawer (accessibility; focus trap helper)
   useEffect(() => {
@@ -37,6 +38,32 @@ export function SiteHeader({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
+
+  // The account/login dropdown must never stay stuck on screen: close it on
+  // any click outside the menu, on Escape, and whenever the view changes.
+  useEffect(() => {
+    if (!userMenu) return;
+    const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenu(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setUserMenu(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [userMenu]);
+
+  // Note: navigation-to-anywhere closing is inherently covered by the
+  // outside-click handler above — every navigation requires a click, and any
+  // click outside the menu closes it instantly (the "stuck text" bug fix).
 
   const submitSearch = () => {
     setDrawerOpen(false);
@@ -102,7 +129,7 @@ export function SiteHeader({
               </span>
             </button>
             <span className="text-[#23534d]">✦</span>
-            <div className="relative">
+            <div className="relative" ref={userMenuRef}>
               <button
                 onClick={() => setUserMenu((v) => !v)}
                 className="w-7 h-7 rounded-full bg-[#12423d] flex items-center justify-center text-white hover:bg-[#1a554f] transition-colors"

@@ -11,6 +11,7 @@ import type {
   DiscountCampaignDTO,
   DiscountCodeDTO,
   DiscountRedemptionDTO,
+  NotificationDTO,
   OrderDTO,
   PlanDTO,
 } from "@/lib/types";
@@ -26,6 +27,13 @@ type ArtworkWithRelations = Prisma.ArtworkGetPayload<{
 }>;
 
 export function mapArtwork(a: ArtworkWithRelations): ArtworkDTO {
+  // Rating fields are ALWAYS computed from the real review rows. The stored
+  // `rating`/`ratingCount` columns are legacy seed values and must never be
+  // shown to users — an artwork with no comments has rating 0 / count 0.
+  const ratingCount = a.reviews.length;
+  const rating = ratingCount
+    ? Math.round((a.reviews.reduce((s, r) => s + r.rating, 0) / ratingCount) * 10) / 10
+    : 0;
   return {
     id: a.id,
     code: a.code,
@@ -43,8 +51,8 @@ export function mapArtwork(a: ArtworkWithRelations): ArtworkDTO {
     stock: a.stock,
     status: a.status,
     featured: a.featured,
-    rating: a.rating,
-    ratingCount: a.ratingCount,
+    rating,
+    ratingCount,
     sizes: JSON.parse(a.sizes || "[]"),
     colors: JSON.parse(a.colors || "[]"),
     seller: {
@@ -78,6 +86,28 @@ export function mapArtwork(a: ArtworkWithRelations): ArtworkDTO {
       createdAt: r.createdAt.toISOString(),
     })),
     createdAt: a.createdAt.toISOString(),
+  };
+}
+
+export function mapNotification(n: {
+  id: string;
+  icon: string;
+  title: string;
+  body: string | null;
+  linkView: string | null;
+  linkParam: string | null;
+  read: boolean;
+  createdAt: Date;
+}): NotificationDTO {
+  return {
+    id: n.id,
+    icon: n.icon,
+    title: n.title,
+    body: n.body,
+    linkView: n.linkView,
+    linkParam: n.linkParam,
+    read: n.read,
+    createdAt: n.createdAt.toISOString(),
   };
 }
 
@@ -270,7 +300,7 @@ export async function loadAppData(): Promise<AppData> {
 
   if (user && user.role === "ARTISAN") {
     // All seller-scope reads run concurrently (previously 6 sequential awaits).
-    const [mine, sellerOrders, ledger, settlements, labs, planRow] = await Promise.all([
+    const [mine, sellerOrders, ledger, settlements, labs, planRow, sellerNotifs] = await Promise.all([
       db.artwork.findMany({
         where: { sellerId: user.id },
         include: {
@@ -296,9 +326,15 @@ export async function loadAppData(): Promise<AppData> {
       user.planId
         ? db.subscriptionPlan.findUnique({ where: { id: user.planId } })
         : Promise.resolve(null),
+      db.notification.findMany({
+        where: { audience: "SELLER", sellerId: user.id },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+      }),
     ]);
     data.myArtworks = mine.map(mapArtwork);
     data.artisanOrders = sellerOrders.map(mapOrder);
+    data.notifications = sellerNotifs.map(mapNotification);
 
     data.ledger = ledger.map((l) => ({
       id: l.id,
@@ -334,7 +370,7 @@ export async function loadAppData(): Promise<AppData> {
   }
 
   if (user && user.role === "ADMIN") {
-    const [members, plansRaw, txns, audit, messages, labQueue, userCount, artworkCount, orderCount, pendingMembers, pendingArtworks, allSettlements, shopOrders] =
+    const [members, plansRaw, txns, audit, messages, labQueue, userCount, artworkCount, orderCount, pendingMembers, pendingArtworks, allSettlements, shopOrders, adminNotifs] =
       await Promise.all([
         db.memberRequest.findMany({ include: { user: true }, orderBy: { createdAt: "desc" } }),
         db.subscriptionPlan.findMany(),
@@ -358,7 +394,14 @@ export async function loadAppData(): Promise<AppData> {
           include: { items: { include: { artwork: { select: { code: true } } } }, tracking: true, payments: true },
           orderBy: { createdAt: "desc" },
         }),
+        db.notification.findMany({
+          where: { audience: "ADMIN" },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+        }),
       ]);
+
+    data.notifications = adminNotifs.map(mapNotification);
 
     // Revenue aggregated in the DB instead of loading every order into memory.
     const revenueAgg = await db.order.aggregate({

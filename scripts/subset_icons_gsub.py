@@ -21,13 +21,16 @@ for lookup in gsub.LookupList.Lookup:
                     comps = (first,) + tuple(lig.Component)
                     ligas[comps] = lig.LigGlyph
     elif lookup.LookupType == 7:  # Extension
-        st = lookup.SubTable[0].ext_sub_table if hasattr(lookup.SubTable[0], "ext_sub_table") else None
-        if st is not None and st.LookupType == 4:
-            for stl in st.SubTable:
-                for first, ligs in stl.ligatures.items():
-                    for lig in ligs:
-                        comps = (first,) + tuple(lig.Component)
-                        ligas[comps] = lig.LigGlyph
+        for wrapper in lookup.SubTable:
+            # fontTools >= 4.x exposes ExtensionSubst.ExtSubTable — which IS
+            # the LigatureSubst itself (its .ligatures dict holds the data)
+            st = getattr(wrapper, "ExtSubTable", None) or getattr(wrapper, "ext_sub_table", None)
+            if st is None or st.LookupType != 4:
+                continue
+            for first, ligs in st.ligatures.items():
+                for lig in ligs:
+                    comps = (first,) + tuple(lig.Component)
+                    ligas[comps] = lig.LigGlyph
 
 print(f"found {len(ligas)} ligatures in font")
 
@@ -50,8 +53,11 @@ def comps_to_text(comps):
 name_to_glyph = {}
 for comps, lig in ligas.items():
     t = comps_to_text(comps)
-    if t and t.isascii() and t.islower() or (t and "_" in t):
-        name_to_glyph[t] = lig
+    if t and t.isascii():
+        # Material Symbols ligature components are UPPERCASE letter glyphs
+        # (a case-mapping SingleSubst lookup normalises lowercase input first)
+        # — store the canonical lowercase icon name.
+        name_to_glyph[t.lower()] = lig
 
 print(f"decoded {len(name_to_glyph)} icon names, e.g. {list(name_to_glyph)[:5]}")
 
@@ -63,7 +69,7 @@ for f in glob.glob("src/**/*.ts*", recursive=True):
     names.update(re.findall(r'name: "([a-z_0-9]+)"', txt))
     names.update(re.findall(r': "([a-z_0-9]+)"', txt))
 names.discard("")
-names.update({"star", "favorite", "favorite_border"})
+names.update({"star", "favorite", "favorite_border", "notifications", "notifications_off", "done_all", "check", "delete", "expand_less", "expand_more", "person_add", "chat", "rate_review", "receipt_long", "shopping_bag", "local_shipping", "brush", "biotech", "account_balance", "account_balance_wallet", "workspace_premium", "error", "info", "sell", "support_agent", "check_circle"})
 missing = sorted(n for n in names if n not in name_to_glyph)
 print(f"needed: {len(names)} | not in font (junk words, harmless): {missing[:12]}")
 
@@ -71,7 +77,9 @@ needed_glyphs = {name_to_glyph[n] for n in names if n in name_to_glyph}
 
 # ---- subset by glyph list ----
 opts = subset.Options()
-opts.layout_features = ["liga", "rvrn", "ccmp"]
+# NOTE: Material Symbols ligatures are wired to the REQUIRED feature `rlig`
+# (not `liga`) — dropping rlig silently prunes every icon ligature.
+opts.layout_features = ["liga", "ccmp", "rvrn"]
 opts.flavor = "woff2"
 opts.no_hinting = True
 opts.notdef_outline = True

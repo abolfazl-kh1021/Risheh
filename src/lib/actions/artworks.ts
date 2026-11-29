@@ -7,6 +7,7 @@ import { getCurrentUser, rateLimit } from "@/lib/session";
 import type { ActionResult } from "@/lib/actions/auth";
 import { toEnDigits } from "@/lib/fa";
 import { invalidatePublicCatalog } from "@/lib/data";
+import { notifyAdmins, notifySeller } from "@/lib/notifications";
 
 const artworkSchema = z.object({
   title: z.string().min(3, "عنوان اثر الزامی است").max(150),
@@ -102,6 +103,14 @@ export async function createArtworkAction(
   });
   invalidatePublicCatalog();
   revalidatePath("/");
+  if (publish) {
+    await notifyAdmins({
+      icon: "brush",
+      title: "اثر جدید در صف کارشناسی",
+      body: `اثر «${parsed.data.title}» (${artwork.code}) از کارگاه ${user.shopTitle || user.name} برای بررسی و صدور شناسنامه ارسال شد.`,
+      linkView: "admin",
+    });
+  }
   return { ok: true, message: publish ? "اثر برای بررسی و صدور شناسنامه ارسال شد." : "پیش‌نویس اثر ذخیره شد." };
 }
 
@@ -202,6 +211,12 @@ export async function requestLabAction(input: {
       note: input.note || null,
     },
   });
+  await notifyAdmins({
+    icon: "biotech",
+    title: "درخواست آزمایشگاه اصالت",
+    body: `کارگاه ${user.shopTitle || user.name} برای اثر «${artwork.title}» (${artwork.code}) درخواست ${input.kind === "SAMPLE_SEND" ? "ارسال نمونه" : "عکس‌برداری تخصصی"} ثبت کرد.`,
+    linkView: "admin",
+  });
   revalidatePath("/");
   return { ok: true, message: "درخواست شما در آزمایشگاه اصالت ثبت شد." };
 }
@@ -256,6 +271,12 @@ export async function requestSettlementAction(
   });
   await db.auditLog.create({
     data: { actor: user.phone ?? user.email ?? user.name, action: "SETTLE_REQUEST", target: user.shopTitle || user.name, detail: `${parsed.data.amount.toLocaleString("fa-IR")} تومان` },
+  });
+  await notifyAdmins({
+    icon: "account_balance",
+    title: "درخواست تسویه جدید",
+    body: `${user.shopTitle || user.name} درخواست تسویه ${parsed.data.amount.toLocaleString("fa-IR")} تومانی ثبت کرد و در صف بررسی است.`,
+    linkView: "admin",
   });
   revalidatePath("/");
   return { ok: true, message: "درخواست تسویه ثبت شد و پس از بررسی مدیریت پرداخت می‌شود." };

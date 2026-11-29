@@ -8,6 +8,7 @@ import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { MobileTabBar } from "@/components/layout/MobileTabBar";
 import { PwaProvider } from "@/components/pwa/PwaProvider";
+import { ImageProtection } from "@/components/storefront/ImageProtection";
 import { useRouter as useHashRouter } from "@/risheh/router";
 import { addToCartAction, toggleFavoriteAction } from "@/lib/actions/cart";
 import { logoutAction } from "@/lib/actions/auth";
@@ -291,6 +292,8 @@ export function RishehApp({ data: rawData }: { data: AppData }) {
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
+      {/* Product-image download protection (right-click / drag / long-press) */}
+      <ImageProtection />
       <SiteHeader
         user={data.user}
         cartCount={data.cart.reduce((s, c) => s + c.quantity, 0)}

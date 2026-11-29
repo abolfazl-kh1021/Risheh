@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getCurrentUser, rateLimit } from "@/lib/session";
 import { invalidatePublicCatalog } from "@/lib/data";
+import { notifyAdmins, notifySeller } from "@/lib/notifications";
 import type { ActionResult } from "@/lib/actions/auth";
 
 const addSchema = z.object({
@@ -135,7 +136,7 @@ export async function createReviewAction(
   }
   const artwork = await db.artwork.findUnique({
     where: { id: parsed.data.artworkId },
-    select: { id: true, status: true },
+    select: { id: true, status: true, sellerId: true, title: true, code: true },
   });
   if (!artwork || artwork.status !== "PUBLISHED") {
     return { ok: false, error: "این اثر در دسترس نیست." };
@@ -164,5 +165,17 @@ export async function createReviewAction(
   });
   invalidatePublicCatalog();
   revalidatePath("/");
+  await notifyAdmins({
+    icon: "chat",
+    title: "دیدگاه جدید ثبت شد",
+    body: `دیدگاهی با امتیاز ${parsed.data.rating} از ۵ برای اثر «${artwork.title}» (${artwork.code}) ثبت شد.`,
+    linkView: "admin",
+  });
+  await notifySeller(artwork.sellerId, {
+    icon: "rate_review",
+    title: "دیدگاه جدید برای اثر شما",
+    body: `کاربر ${user.name} برای اثر «${artwork.title}» امتیاز ${parsed.data.rating} از ۵ ثبت کرد.`,
+    linkView: "artworks",
+  });
   return { ok: true, message: "دیدگاه شما ثبت شد. سپاس از همراهی‌تان." };
 }

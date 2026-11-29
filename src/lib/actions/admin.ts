@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { invalidatePublicCatalog } from "@/lib/data";
+import { notifySeller } from "@/lib/notifications";
+import { LAB_STATUS_FA } from "@/lib/fa";
 import type { ActionResult } from "@/lib/actions/auth";
 
 /**
@@ -48,6 +50,15 @@ export async function decideMemberRequestAction(
     });
   }
   await audit(admin.phone ?? admin.email ?? admin.name, `MEMBER_${decision}`, request.workshop, request.user.phone ?? request.user.email ?? request.user.name);
+  await notifySeller(request.userId, {
+    icon: decision === "APPROVED" ? "workspace_premium" : "info",
+    title: decision === "APPROVED" ? "عضویت شما تایید شد" : "درخواست عضویت شما رد شد",
+    body:
+      decision === "APPROVED"
+        ? `پیوستن شما به گنجینه ریشه با پلن ${request.planId} تایید شد؛ غرفه کارگاه شما فعال است.`
+        : `متاسفانه درخواست کارگاه «${request.workshop}» در بررسی مدیریت پذیرفته نشد؛ با پشتیبانی تماس بگیرید.`,
+    linkView: "dashboard",
+  });
   revalidatePath("/");
   return { ok: true, message: decision === "APPROVED" ? "عضویت استادکار تایید شد." : "درخواست عضویت رد شد." };
 }
@@ -86,6 +97,15 @@ export async function decideArtworkVerificationAction(
     });
   }
   await audit(admin.phone ?? admin.email ?? admin.name, decision === "PUBLISHED" ? "VERIFY_ARTWORK" : "REJECT_ARTWORK", artwork.code, note);
+  await notifySeller(artwork.sellerId, {
+    icon: decision === "PUBLISHED" ? "workspace_premium" : "error_outline",
+    title: decision === "PUBLISHED" ? "اثر شما منتشر شد" : "اثر شما تایید نشد",
+    body:
+      decision === "PUBLISHED"
+        ? `اثر «${artwork.title}» (${artwork.code}) پس از کارشناسی تایید شد و شناسنامه اصالت آن صادر گردید.`
+        : `اثر «${artwork.title}» (${artwork.code}) در بررسی مدیریت پذیرفته نشد${note ? `: ${note}` : "؛ با پشتیبانی تماس بگیرید."}`,
+    linkView: "artworks",
+  });
   invalidatePublicCatalog();
   revalidatePath("/");
   return {
@@ -113,6 +133,15 @@ export async function updateLabStatusAction(
       inspector: admin.name,
     },
   });
+  const labArtwork = await db.artwork.findUnique({ where: { id: record.artworkId }, select: { sellerId: true, title: true, code: true } });
+  if (labArtwork) {
+    await notifySeller(labArtwork.sellerId, {
+      icon: "biotech",
+      title: "تغییر وضعیت آزمایشگاه اثر شما",
+      body: `وضعیت پرونده اصالت اثر «${labArtwork.title}» (${labArtwork.code}) به «${LAB_STATUS_FA[labStatus] ?? labStatus}» تغییر کرد.`,
+      linkView: "lab",
+    });
+  }
   await db.verificationEvent.create({
     data: {
       recordId,
@@ -155,6 +184,22 @@ export async function decideSettlementAction(
     });
   }
   await audit(admin.phone ?? admin.email ?? admin.name, `SETTLE_${decision}`, settlement.iban, `${settlement.amount} تومان`);
+  await notifySeller(settlement.sellerId, {
+    icon: "account_balance_wallet",
+    title:
+      decision === "PAID"
+        ? "تسویه شما واریز شد"
+        : decision === "APPROVED"
+          ? "درخواست تسویه تایید شد"
+          : "درخواست تسویه رد شد",
+    body:
+      decision === "PAID"
+        ? `مبلغ ${settlement.amount.toLocaleString("fa-IR")} تومان به شبا ${settlement.iban} واریز شد (نمایشی).`
+        : decision === "APPROVED"
+          ? `درخواست تسویه ${settlement.amount.toLocaleString("fa-IR")} تومانی شما تایید شد و در نوبت واریز است.`
+          : `درخواست تسویه ${settlement.amount.toLocaleString("fa-IR")} تومانی رد شد${adminNote ? `: ${adminNote}` : "؛ با پشتیبانی تماس بگیرید."}`,
+    linkView: "finance",
+  });
   revalidatePath("/");
   return {
     ok: true,

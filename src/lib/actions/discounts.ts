@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { db, dbRetry } from "@/lib/db";
 import { getCurrentUser, rateLimit } from "@/lib/session";
 import { invalidatePublicCatalog } from "@/lib/data";
+import { notifyAdmins } from "@/lib/notifications";
 import type { ActionResult } from "@/lib/actions/auth";
 import type { DiscountStatus } from "@/lib/types";
 import { toEnDigits, DISCOUNT_STATUS_FA, discountValueFa } from "@/lib/fa";
@@ -169,6 +170,12 @@ export async function claimDiscountCodeAction(rawCode: string): Promise<ActionRe
   await db.discountCode.update({
     where: { id: res.code.id },
     data: { usedCount: { increment: 1 } },
+  });
+  await notifyAdmins({
+    icon: "sell",
+    title: "کد تخفیف دریافت شد",
+    body: `${user.name} کد «${res.code.code}» (${res.code.title}) را برای حساب خود دریافت کرد.`,
+    linkView: "admin",
   });
 
   revalidatePath("/");

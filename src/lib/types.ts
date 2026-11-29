@@ -295,6 +295,19 @@ export type DiscountRedemptionDTO = {
   createdAt: string;
 };
 
+// ---------- In-site notifications (admin & artisan event feed) ----------
+
+export type NotificationDTO = {
+  id: string;
+  icon: string;
+  title: string;
+  body?: string | null;
+  linkView?: string | null;
+  linkParam?: string | null;
+  read: boolean;
+  createdAt: string;
+};
+
 export type DiscountStatus =
   | "VALID"
   | "NOT_FOUND"
@@ -339,6 +352,8 @@ export type AppData = {
   settlements?: SettlementDTO[];
   labRequests?: LabRequestDTO[];
   plan?: PlanDTO | null;
+  // Notifications feed (loaded for ADMIN and ARTISAN sessions only)
+  notifications?: NotificationDTO[];
   // Admin
   admin?: {
     memberRequests: MemberRequestDTO[];
