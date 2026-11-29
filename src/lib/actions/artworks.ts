@@ -54,10 +54,12 @@ export async function createArtworkAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "ورودی نامعتبر است" };
   }
 
-  // Image safety: only allow curated library paths (uploads require provider — documented)
-  const safeImages = parsed.data.images.filter((i) => i.startsWith("/assets/img/"));
+  // Image safety: curated library paths + smart-compressed uploads (/uploads/)
+  const safeImages = parsed.data.images.filter(
+    (i) => i.startsWith("/assets/img/") || i.startsWith("/uploads/")
+  );
   if (safeImages.length === 0) {
-    return { ok: false, error: "تصاویر باید از کتابخانه تصاویر ریشه انتخاب شوند." };
+    return { ok: false, error: "تصاویر باید از کتابخانه ریشه یا بارگذاری هوشمند انتخاب شده باشند." };
   }
 
   const category = await db.category.findUnique({ where: { id: parsed.data.categoryId } });
@@ -92,7 +94,7 @@ export async function createArtworkAction(
   });
   await db.auditLog.create({
     data: {
-      actor: user.email,
+      actor: user.phone ?? user.email ?? user.name,
       action: publish ? "ARTWORK_SUBMIT" : "ARTWORK_DRAFT",
       target: artwork.code,
       detail: parsed.data.title,
@@ -122,9 +124,11 @@ export async function updateArtworkAction(
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? "ورودی نامعتبر است" };
   }
-  const safeImages = parsed.data.images.filter((i) => i.startsWith("/assets/img/"));
+  const safeImages = parsed.data.images.filter(
+    (i) => i.startsWith("/assets/img/") || i.startsWith("/uploads/")
+  );
   if (safeImages.length === 0) {
-    return { ok: false, error: "تصاویر باید از کتابخانه تصاویر ریشه انتخاب شوند." };
+    return { ok: false, error: "تصاویر باید از کتابخانه ریشه یا بارگذاری هوشمند انتخاب شده باشند." };
   }
 
   const nextStatus = publish
@@ -169,7 +173,7 @@ export async function setArtworkStatusAction(
   }
   await db.artwork.update({ where: { id }, data: { status } });
   await db.auditLog.create({
-    data: { actor: user.email, action: "ARTWORK_STATUS", target: artwork.code, detail: status },
+    data: { actor: user.phone ?? user.email ?? user.name, action: "ARTWORK_STATUS", target: artwork.code, detail: status },
   });
   invalidatePublicCatalog();
   revalidatePath("/");
@@ -251,7 +255,7 @@ export async function requestSettlementAction(
     data: { sellerId: user.id, amount: parsed.data.amount, iban: parsed.data.iban },
   });
   await db.auditLog.create({
-    data: { actor: user.email, action: "SETTLE_REQUEST", target: user.shopTitle || user.name, detail: `${parsed.data.amount.toLocaleString("fa-IR")} تومان` },
+    data: { actor: user.phone ?? user.email ?? user.name, action: "SETTLE_REQUEST", target: user.shopTitle || user.name, detail: `${parsed.data.amount.toLocaleString("fa-IR")} تومان` },
   });
   revalidatePath("/");
   return { ok: true, message: "درخواست تسویه ثبت شد و پس از بررسی مدیریت پرداخت می‌شود." };

@@ -168,6 +168,16 @@ export function OrdersView({ data, navigate, refresh }: Props) {
                           <p className="text-[10px] text-outline">
                             {faNum(i.quantity)} نسخه × {faPrice(i.unitPrice)} تومان
                           </p>
+                          {tab === "mine" && i.artworkCode && (
+                            <button
+                              onClick={() => navigate(`verify/${i.artworkCode}`)}
+                              className="mt-0.5 text-[10px] font-bold text-on-tertiary-container bg-tertiary-fixed/50 hover:bg-tertiary-fixed rounded-lg px-2 py-0.5 transition flex items-center gap-1"
+                              title="استعلام اصالت و دریافت کارت اصالت (PDF)"
+                            >
+                              <MSymbol name="picture_as_pdf" size={11} />
+                              کارت اصالت
+                            </button>
+                          )}
                         </div>
                       </div>
                     ))}

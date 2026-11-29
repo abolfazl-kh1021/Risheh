@@ -96,7 +96,8 @@ export type CartItemDTO = {
 
 export type SessionUserDTO = {
   id: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
   name: string;
   role: "BUYER" | "ARTISAN" | "ADMIN";
   shopTitle?: string | null;
@@ -114,6 +115,8 @@ export type OrderItemDTO = {
   unitPrice: number;
   quantity: number;
   sellerId: string;
+  /** Artwork unique code (RSH-XXXXX) — powers the per-item certificate link. */
+  artworkCode?: string | null;
 };
 
 export type OrderDTO = {
@@ -183,7 +186,7 @@ export type MemberRequestDTO = {
   status: string;
   createdAt: string;
   userName: string;
-  userEmail: string;
+  userContact: string;
 };
 
 export type PlanDTO = {
@@ -287,7 +290,7 @@ export type DiscountRedemptionDTO = {
   code: string;
   codeTitle: string;
   userName: string;
-  userEmail: string;
+  userContact: string;
   status: string;
   createdAt: string;
 };

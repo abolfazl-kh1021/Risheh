@@ -19,10 +19,12 @@ datasource db {
 
 model User {
   id            String   @id @default(cuid())
-  email         String   @unique
+  // Identity: the mobile number is the login identity (09XXXXXXXXX, unique).
+  // Email is optional contact info — accounts can be created phone-only.
+  email         String?  @unique
   passwordHash  String
   name          String
-  phone         String?
+  phone         String?  @unique
   role          String   @default("BUYER") // BUYER | ARTISAN | ADMIN
   // Artisan (seller) profile fields
   shopTitle     String?  // e.g. کارگاه و نگارخانه استاد سهراب سپهری‌راد
@@ -142,6 +144,26 @@ model Favorite {
   @@unique([userId, artworkId])
   @@index([artworkId])
   @@map("favorites")
+}
+
+/**
+ * Demo OTP codes for phone registration (no SMS provider configured).
+ * The code is returned in the action response and shown on screen, clearly
+ * labeled as demo («حالت نمایشی»). Codes are hashed and expire in 5 minutes.
+ */
+model PhoneOtp {
+  id        String   @id @default(cuid())
+  phone     String
+  codeHash  String // scrypt hash of the 6-digit code
+  purpose   String   @default("REGISTER") // REGISTER
+  payload   String? // JSON snapshot of the registration payload (hashed password)
+  attempts  Int      @default(0)
+  consumed  Boolean  @default(false)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([phone, consumed])
+  @@map("phone_otps")
 }
 
 // ============ Authenticity ============

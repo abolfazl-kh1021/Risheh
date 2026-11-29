@@ -121,7 +121,7 @@ export function SiteHeader({
                     <>
                       <div className="px-3 py-2 border-b border-outline-variant/30">
                         <p className="text-sm font-bold text-primary">{user.name}</p>
-                        <p className="text-xs text-on-surface-variant">{user.email}</p>
+                        <p className="text-xs text-on-surface-variant" dir="ltr">{user.phone ?? user.email ?? "—"}</p>
                         {user.role !== "BUYER" && (
                           <span className="inline-block mt-1 text-[10px] font-bold bg-primary-fixed text-on-primary-fixed rounded-full px-2 py-0.5">
                             {user.role === "ADMIN" ? "مدیر سامانه" : "استادکار"}

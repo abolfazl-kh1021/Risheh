@@ -73,6 +73,15 @@ export type VerifyResult =
       tests?: Array<{ name: string; result: string; detail: string }>;
       issuedAt?: string | null;
       notes?: string;
+      // Product card (QR deep-link requirement): scanning a product QR must
+      // land on this page and show the product itself with its information.
+      artworkId?: string;
+      image?: string;
+      price?: number;
+      description?: string;
+      materials?: string | null;
+      dimensions?: string | null;
+      yearMade?: string | null;
       message: string;
     }
   | { ok: false; error: string };
@@ -113,6 +122,7 @@ export async function verifyAuthenticityAction(code: string): Promise<VerifyResu
   }
 
   if (record.status === "PENDING" || record.labStatus !== "ISSUED") {
+    const images = (JSON.parse(record.artwork.images || "[]") as string[]) ?? [];
     return {
       ok: true,
       state: "PENDING",
@@ -120,11 +130,16 @@ export async function verifyAuthenticityAction(code: string): Promise<VerifyResu
       code: record.artwork.code,
       hologramCode: record.hologramCode,
       labStatus: record.labStatus,
+      artworkId: record.artworkId,
+      image: images[0],
+      sellerName: record.artwork.seller.name,
+      price: record.artwork.price,
       message:
         "این اثر در فرایند تایید اصالت ریشه است؛ شناسنامه آن هنوز صادر نشده و نتیجه قطعی در دسترس نیست. (نتیجه صرفاً از رکورد داخلی همین سامانه خوانده می‌شود.)",
     };
   }
 
+  const images = (JSON.parse(record.artwork.images || "[]") as string[]) ?? [];
   return {
     ok: true,
     state: "VERIFIED",
@@ -138,6 +153,13 @@ export async function verifyAuthenticityAction(code: string): Promise<VerifyResu
     tests: JSON.parse(record.tests || "[]"),
     issuedAt: record.issuedAt?.toISOString() ?? null,
     notes: record.notes ?? undefined,
+    artworkId: record.artworkId,
+    image: images[0],
+    price: record.artwork.price,
+    description: record.artwork.description,
+    materials: record.artwork.materials,
+    dimensions: record.artwork.dimensions,
+    yearMade: record.artwork.yearMade,
     message:
       "این نتیجه از شناسنامه ثبت‌شده در پایگاه‌داده ریشه بازیابی شده است؛ رکورد داخلی همین سامانه است و به‌معنای گواهی آزمایشگاه یا مرجع مستقل بیرونی نیست.",
   };

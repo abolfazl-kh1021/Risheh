@@ -3,7 +3,8 @@
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { ensureGuestKey, getCurrentUser } from "@/lib/session";
+import { getCurrentUser, rateLimit } from "@/lib/session";
+import { invalidatePublicCatalog } from "@/lib/data";
 import type { ActionResult } from "@/lib/actions/auth";
 
 const addSchema = z.object({
@@ -14,15 +15,21 @@ const addSchema = z.object({
 
 async function cartWhere() {
   const user = await getCurrentUser();
-  if (user) return { userId: user.id };
-  const guestKey = await ensureGuestKey();
-  return { guestKey };
+  if (!user) return null; // guests cannot hold a cart — browsing is read-only
+  return { userId: user.id };
 }
 
 export async function addToCartAction(input: z.input<typeof addSchema>): Promise<ActionResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return {
+      ok: false,
+      error: "برای افزودن به سبد خرید ابتدا وارد حساب خود شوید.",
+    };
+  }
   const parsed = addSchema.safeParse(input);
   if (!parsed.success) return { ok: false, error: "ورودی نامعتبر است" };
-  const where = await cartWhere();
+  const where = { userId: user.id };
 
   const artwork = await db.artwork.findUnique({ where: { id: parsed.data.artworkId } });
   if (!artwork || artwork.status !== "PUBLISHED") {
@@ -41,8 +48,8 @@ export async function addToCartAction(input: z.input<typeof addSchema>): Promise
   } else {
     await db.cartItem.create({
       data: {
-        userId: where.userId ?? null,
-        guestKey: "guestKey" in where ? where.guestKey : null,
+        userId: user.id,
+        guestKey: null,
         artworkId: artwork.id,
         quantity: Math.min(parsed.data.quantity, artwork.stock),
         variant: parsed.data.variant || null,
@@ -58,6 +65,7 @@ export async function updateCartQuantityAction(
   quantity: number
 ): Promise<ActionResult> {
   const where = await cartWhere();
+  if (!where) return { ok: false, error: "ابتدا وارد حساب خود شوید." };
   const item = await db.cartItem.findFirst({ where: { id: itemId, ...where } });
   if (!item) return { ok: false, error: "ردیف سبد یافت نشد." };
   if (quantity <= 0) {
@@ -73,6 +81,7 @@ export async function updateCartQuantityAction(
 
 export async function removeCartItemAction(itemId: string): Promise<ActionResult> {
   const where = await cartWhere();
+  if (!where) return { ok: false, error: "ابتدا وارد حساب خود شوید." };
   const item = await db.cartItem.findFirst({ where: { id: itemId, ...where } });
   if (!item) return { ok: false, error: "ردیف سبد یافت نشد." };
   await db.cartItem.delete({ where: { id: item.id } });
@@ -82,7 +91,12 @@ export async function removeCartItemAction(itemId: string): Promise<ActionResult
 
 export async function toggleFavoriteAction(artworkId: string): Promise<ActionResult> {
   const user = await getCurrentUser();
-  if (!user) return { ok: false, error: "برای ذخیره علاقه‌مندی‌ها ابتدا وارد حساب شوید." };
+  if (!user) {
+    return {
+      ok: false,
+      error: "برای ذخیره علاقه‌مندی‌ها ابتدا وارد حساب شوید.",
+    };
+  }
   const existing = await db.favorite.findUnique({
     where: { userId_artworkId: { userId: user.id, artworkId } },
   });
@@ -92,4 +106,63 @@ export async function toggleFavoriteAction(artworkId: string): Promise<ActionRes
   }
   await db.favorite.create({ data: { userId: user.id, artworkId } });
   return { ok: true, message: "به علاقه‌مندی‌ها افزوده شد." };
+}
+
+const reviewSchema = z.object({
+  artworkId: z.string().min(1),
+  rating: z.coerce.number().int().min(1, "امتیاز بین ۱ تا ۵ است").max(5, "امتیاز بین ۱ تا ۵ است"),
+  comment: z
+    .string()
+    .trim()
+    .min(5, "متن دیدگاه باید دست‌کم ۵ نویسه باشد")
+    .max(1000, "متن دیدگاه حداکثر ۱۰۰۰ نویسه است"),
+});
+
+/** Post a buyer review — login required (guests can never comment). */
+export async function createReviewAction(
+  input: z.input<typeof reviewSchema>
+): Promise<ActionResult> {
+  const user = await getCurrentUser();
+  if (!user) {
+    return { ok: false, error: "برای ثبت دیدگاه ابتدا وارد حساب خود شوید." };
+  }
+  if (!rateLimit(`review:${user.id}`, 5, 300_000)) {
+    return { ok: false, error: "تعداد دیدگاه‌های ارسالی بیش از حد مجاز است؛ بعداً تلاش کنید." };
+  }
+  const parsed = reviewSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "ورودی نامعتبر است" };
+  }
+  const artwork = await db.artwork.findUnique({
+    where: { id: parsed.data.artworkId },
+    select: { id: true, status: true },
+  });
+  if (!artwork || artwork.status !== "PUBLISHED") {
+    return { ok: false, error: "این اثر در دسترس نیست." };
+  }
+  await db.$transaction(async (tx) => {
+    await tx.review.create({
+      data: {
+        artworkId: artwork.id,
+        userId: user.id,
+        rating: parsed.data.rating,
+        comment: parsed.data.comment,
+      },
+    });
+    const agg = await tx.review.aggregate({
+      where: { artworkId: artwork.id },
+      _avg: { rating: true },
+      _count: { rating: true },
+    });
+    await tx.artwork.update({
+      where: { id: artwork.id },
+      data: {
+        rating: Math.round((agg._avg.rating ?? 0) * 10) / 10,
+        ratingCount: agg._count.rating,
+      },
+    });
+  });
+  invalidatePublicCatalog();
+  revalidatePath("/");
+  return { ok: true, message: "دیدگاه شما ثبت شد. سپاس از همراهی‌تان." };
 }

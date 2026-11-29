@@ -4,7 +4,7 @@ import { z } from "zod";
 import { randomBytes } from "crypto";
 import { revalidatePath } from "next/cache";
 import { db, dbTx } from "@/lib/db";
-import { getCurrentUser, getGuestKey, rateLimit } from "@/lib/session";
+import { getCurrentUser, rateLimit } from "@/lib/session";
 import { invalidatePublicCatalog } from "@/lib/data";
 import { evaluateDiscountForCheckout } from "@/lib/discount-engine";
 import type { ActionResult } from "@/lib/actions/auth";
@@ -82,10 +82,17 @@ export async function createOrderAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "ورودی نامعتبر است" };
   }
 
+  // Registration is mandatory for placing an order (per project rule #4):
+  // guests can browse the whole catalog but can never check out.
   const user = await getCurrentUser();
-  const guestKey = await getGuestKey();
+  if (!user) {
+    return {
+      ok: false,
+      error: "برای ثبت سفارش ابتدا باید وارد حساب خود شوید؛ ثبت سفارش مهمان مجاز نیست.",
+    };
+  }
   const cartItems = await db.cartItem.findMany({
-    where: user ? { userId: user.id } : { guestKey: guestKey ?? "__none__" },
+    where: { userId: user.id },
     include: { artwork: { include: { seller: true } } },
   });
 
@@ -130,7 +137,7 @@ export async function createOrderAction(
   await db.order.create({
     data: {
       orderNumber,
-      buyerId: user?.id ?? null,
+      buyerId: user.id,
       buyerName: parsed.data.buyerName.trim(),
       buyerPhone: parsed.data.buyerPhone,
       city: parsed.data.city.trim(),
@@ -234,7 +241,6 @@ export async function verifyDemoPaymentAction(
 
   // Session identity (for cart clearing / redemption) — read before the tx.
   const sessionUser = await getCurrentUser();
-  const guestKey = await getGuestKey();
 
   const outcome = parsed.data.outcome;
   const refNumber =
@@ -358,7 +364,7 @@ export async function verifyDemoPaymentAction(
 
         // 6) Successful checkout clears the buyer's cart (order was created from it).
         await tx.cartItem.deleteMany({
-          where: sessionUser ? { userId: sessionUser.id } : { guestKey: guestKey ?? "__none__" },
+          where: sessionUser ? { userId: sessionUser.id } : { id: "__none__" },
         });
       } else {
         await tx.order.update({
@@ -507,7 +513,7 @@ export async function updateOrderStatusAction(
 
     await tx.auditLog.create({
       data: {
-        actor: user.email,
+        actor: user.phone ?? user.email ?? user.name,
         action: "ORDER_STATUS",
         target: order.orderNumber,
         detail: `تغییر وضعیت به ${parsed.data.status}`,

@@ -3,13 +3,48 @@
 New session? Read `CLAUDE.md` first, then `PROGRESS.md`, then this file, then inspect
 the code paths named below. Do not restart completed work.
 
+## 0. Session 2026-11-29 (v0.14.0) — start here
+
+What was delivered this session (details in `docs/FEATURES-2026-11-29.md` +
+`CHANGELOG.md` §0.14.0):
+
+1. **Phone-identity auth** — login = phone + password (registered numbers only);
+   registration = two-step with a 6-digit OTP that is **shown on screen** in a
+   labeled demo box (no SMS provider). Schema: `User.phone @unique`,
+   `User.email` now optional; new `PhoneOtp` model; migration
+   `prisma/migrations/20261129120000_phone_identity_otp`. Demo accounts:
+   `09120000000` (admin) / `09120000001` (artisan) / `09120000002` (buyer),
+   password `risheh1403`.
+2. **Guest gating** — guests browse everything but cannot add to cart, order,
+   review or favorite (enforced server-side; UI redirects to login).
+3. **Favorites** — `#/favorites` per user, wired in header/drawer/dashboard.
+4. **Image-trust suite** — `/api/upload` (sharp → WebP q80 ≤1600px, originals
+   private under `storage/private-uploads/`), `/api/zoom` (256px tile pyramid,
+   source capped at 2048px), `DeepZoomViewer`, faint **QR watermark** on product
+   images linking to `#/verify/<code>`, `CertificateCard`/`CertificateOverlay`
+   (print-to-PDF), certificate preview on the product page, one-time
+   `scripts/reprocess-images.mjs`.
+5. **360° viewer** — `Spin360` overlay from the product page.
+6. **Order pipeline** — catalog→cart→coupon→checkout→payment→orders→admin
+   verified E2E with the real discount engine.
+
+Deploy checklist (on the real Neon DB):
+```bash
+bun run db:migrate:deploy   # additive migration 20261129120000
+bun run build
+# optionally: bun scripts/reprocess-images.mjs   (one-time image optimization)
+```
+If existing users lack `phone`, fill `users.phone` for them (they cannot log in
+by phone otherwise). Give `public/uploads` + `storage/private-uploads` persistent
+storage in production.
+
 ## 1. State snapshot
 
 - Phases 0–8 done (audit → foundation → storefront → auth → seller → cart/payment →
   authenticity/finance → admin → quality pass). Phase 9 (GitHub/Vercel) documented,
-  not executed. Phase 10 docs written.
-- Working app: Next.js 16 dev server on :3000, Prisma/SQLite seeded, lint clean.
-- Known-constraint: sandbox exposes only `/` → the app is a hash-routed SPA.
+  not executed. Phase 10 docs written. v0.14.0 (2026-11-29) done — see §0.
+- Working app: Next.js 16 dev server on :3000, Prisma/PostgreSQL (local test DB in
+  the sandbox; Neon in production), lint clean, production build clean.
 
 ## 2. Exact next actions (in order)
 

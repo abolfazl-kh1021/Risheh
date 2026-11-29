@@ -57,7 +57,7 @@ export function CartView({ data, navigate, refresh, onStartPayment }: Props) {
   const [shipping, setShipping] = useState<"free" | "courier" | "tipax">("free");
   const [form, setForm] = useState({
     buyerName: data.user?.name ?? "",
-    buyerPhone: "",
+    buyerPhone: data.user?.phone ?? "",
     city: "",
     address: "",
     postalCode: "",
@@ -172,6 +172,30 @@ export function CartView({ data, navigate, refresh, onStartPayment }: Props) {
             className="mt-2 bg-primary text-on-primary rounded-xl px-6 py-3 text-sm font-bold hover:bg-primary-container transition"
           >
             مشاهده گنجینه آثار
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  // Guests keep full read access, but placing an order requires an account
+  // (server-side rule #4 as well — createOrderAction rejects anonymous carts).
+  if (!data.user) {
+    return (
+      <div className="max-w-7xl mx-auto px-gutter py-space-xl">
+        <div className="bg-surface-container-lowest rounded-2xl elevation-1 p-8 sm:p-10 text-center flex flex-col items-center gap-3 max-w-xl mx-auto">
+          <MSymbol name="lock_person" size={44} className="text-outline" />
+          <p className="font-headline-md text-primary font-bold">ثبت سفارش نیازمند ورود است</p>
+          <p className="text-sm text-on-surface-variant leading-relaxed">
+            {faNum(cart.length)} اثر در سبد شما نگه داشته شده است. برای ادامه و ثبت سفارش، وارد حساب خود شوید یا
+            حساب جدید بسازید — مشاهده آثار برای همه آزاد است، اما سفارش، دیدگاه و علاقه‌مندی فقط با حساب کاربری.
+          </p>
+          <button
+            onClick={() => navigate("login")}
+            className="mt-1 bg-primary text-on-primary rounded-xl px-6 py-3 text-sm font-bold hover:bg-primary-container transition flex items-center gap-2"
+          >
+            <MSymbol name="login" size={17} />
+            ورود | ثبت‌نام
           </button>
         </div>
       </div>

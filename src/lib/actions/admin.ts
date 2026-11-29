@@ -32,7 +32,7 @@ export async function decideMemberRequestAction(
 
   const request = await db.memberRequest.findUnique({
     where: { id: requestId },
-    include: { user: { select: { email: true } } },
+    include: { user: { select: { email: true, phone: true, name: true } } },
   });
   if (!request) return { ok: false, error: "درخواست یافت نشد." };
   if (request.status !== "PENDING") return { ok: false, error: "این درخواست قبلاً بررسی شده است." };
@@ -47,7 +47,7 @@ export async function decideMemberRequestAction(
       data: { verified: true, planId: request.planId },
     });
   }
-  await audit(admin.email, `MEMBER_${decision}`, request.workshop, request.user.email);
+  await audit(admin.phone ?? admin.email ?? admin.name, `MEMBER_${decision}`, request.workshop, request.user.phone ?? request.user.email ?? request.user.name);
   revalidatePath("/");
   return { ok: true, message: decision === "APPROVED" ? "عضویت استادکار تایید شد." : "درخواست عضویت رد شد." };
 }
@@ -79,13 +79,13 @@ export async function decideArtworkVerificationAction(
     await db.verificationEvent.create({
       data: {
         recordId: record.id,
-        actor: admin.email,
+        actor: admin.phone ?? admin.email ?? admin.name,
         action: decision === "PUBLISHED" ? "ISSUED" : "REJECTED",
         detail: note || (decision === "PUBLISHED" ? "شناسنامه اصالت صادر شد." : "عدم تایید اثر توسط مدیریت."),
       },
     });
   }
-  await audit(admin.email, decision === "PUBLISHED" ? "VERIFY_ARTWORK" : "REJECT_ARTWORK", artwork.code, note);
+  await audit(admin.phone ?? admin.email ?? admin.name, decision === "PUBLISHED" ? "VERIFY_ARTWORK" : "REJECT_ARTWORK", artwork.code, note);
   invalidatePublicCatalog();
   revalidatePath("/");
   return {
@@ -116,12 +116,12 @@ export async function updateLabStatusAction(
   await db.verificationEvent.create({
     data: {
       recordId,
-      actor: admin.email,
+      actor: admin.phone ?? admin.email ?? admin.name,
       action: labStatus,
       detail: `وضعیت آزمایشگاه به ${labStatus} تغییر یافت.`,
     },
   });
-  await audit(admin.email, "LAB_STATUS", record.hologramCode, labStatus);
+  await audit(admin.phone ?? admin.email ?? admin.name, "LAB_STATUS", record.hologramCode, labStatus);
   invalidatePublicCatalog(); // authenticity.labStatus is part of the artwork DTO
   revalidatePath("/");
   return { ok: true, message: "وضعیت پرونده آزمایشگاه به‌روزرسانی شد." };
@@ -154,7 +154,7 @@ export async function decideSettlementAction(
       },
     });
   }
-  await audit(admin.email, `SETTLE_${decision}`, settlement.iban, `${settlement.amount} تومان`);
+  await audit(admin.phone ?? admin.email ?? admin.name, `SETTLE_${decision}`, settlement.iban, `${settlement.amount} تومان`);
   revalidatePath("/");
   return {
     ok: true,

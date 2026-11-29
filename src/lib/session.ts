@@ -56,7 +56,8 @@ function verifySigned(raw: string): string | null {
 
 export type SessionUser = {
   id: string;
-  email: string;
+  email: string | null;
+  phone: string | null;
   name: string;
   role: "BUYER" | "ARTISAN" | "ADMIN";
   shopTitle?: string | null;
@@ -112,6 +113,7 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     return {
       id: session.user.id,
       email: session.user.email,
+      phone: session.user.phone,
       name: session.user.name,
       role: session.user.role as SessionUser["role"],
       shopTitle: session.user.shopTitle,

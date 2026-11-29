@@ -12,6 +12,8 @@
     "db:push": "prisma db push --accept-data-loss",
     "db:generate": "prisma generate",
     "db:seed": "bun prisma/seed.ts",
+    "images:reprocess": "bun scripts/reprocess-images.mjs",
+    "images:audit-responsive": "bash scripts/responsive-audit.sh",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:migrate:sqlite2pg": "node scripts/migrate-sqlite-to-postgres.ts",

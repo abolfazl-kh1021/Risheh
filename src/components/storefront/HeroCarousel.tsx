@@ -18,6 +18,7 @@
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
+import { faNum } from "@/lib/fa";
 
 export type CarouselSlide = {
   id: string;
@@ -248,27 +249,43 @@ export function HeroCarousel({
         ))}
       </div>
 
-      {/* Position dots — deliberately NOT arrows */}
+      {/* Position bar — deliberately NO arrows: clickable dots + autoplay progress.
+          The active dot fills over AUTOPLAY_MS so visitors can see when the next
+          slide arrives; hover/focus/drag pauses both the timer and the fill. */}
       {count > 1 && (
         <div
           dir="ltr"
-          className="absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-[#07221e]/45 backdrop-blur-sm rounded-full px-3 py-2 ring-1 ring-white/10"
+          className="absolute bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 bg-[#07221e]/55 backdrop-blur-md rounded-full px-3 py-2 ring-1 ring-white/15 shadow-lg"
         >
-          {slides.map((s, i) => (
-            <button
-              key={s.id}
-              onClick={() => goTo(i)}
-              tabIndex={i === index ? 0 : -1}
-              aria-label={`اسلاید ${i + 1}: ${s.kicker}`}
-              aria-current={i === index}
-              className={cn(
-                "rounded-full transition-all duration-300",
-                i === index
-                  ? "w-6 h-2 bg-brand-lightGold"
-                  : "w-2 h-2 bg-white/45 hover:bg-white/75"
-              )}
-            />
-          ))}
+          {slides.map((s, i) => {
+            const active = i === index;
+            return (
+              <button
+                key={s.id}
+                onClick={() => goTo(i)}
+                tabIndex={active ? 0 : -1}
+                aria-label={`اسلاید ${i + 1} از ${count}: ${s.kicker}`}
+                aria-current={active}
+                className={cn(
+                  "relative overflow-hidden rounded-full transition-all duration-300 h-2",
+                  active ? "w-8 bg-white/30" : "w-2 bg-white/45 hover:bg-white/75"
+                )}
+              >
+                {active && !paused && !dragging && !reducedMotion && (
+                  <span
+                    key={`fill-${index}`}
+                    className="absolute inset-y-0 right-0 bg-brand-lightGold rounded-full dot-progress-fill"
+                  />
+                )}
+                {active && (paused || dragging || reducedMotion) && (
+                  <span className="absolute inset-0 bg-brand-lightGold rounded-full" />
+                )}
+              </button>
+            );
+          })}
+          <span className="text-[10px] font-bold text-white/70 px-1 tabular-nums" aria-hidden="true">
+            {faNum(index + 1)}/{faNum(count)}
+          </span>
         </div>
       )}
     </div>

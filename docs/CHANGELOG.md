@@ -2,6 +2,88 @@
 
 All notable changes. Dates are build-session-relative (single working session).
 
+## [0.14.0] — Phone auth, image-trust suite, 360° view, order-pipeline hardening (2026-11-29)
+
+### Added
+- **feat(auth): phone-identity accounts + demo OTP.** The mobile number
+  (09XXXXXXXXX, unique) is now the login identity; email became optional
+  contact info (`users.email` nullable + unique, additive migration
+  `20261129120000_phone_identity_otp`). Registration is two-step:
+  `requestRegisterOtpAction` (validates payload, checks the number is not yet
+  registered, stores a hashed 6-digit code + payload snapshot, 5-min expiry,
+  5-attempt cap) and `completeRegisterAction` (verifies the code, creates the
+  user + session). Because no SMS provider is configured, the code is returned
+  by the action and shown on screen in a clearly labeled gold «حالت نمایشی»
+  box (per requirement 4). Login is strictly phone + password — unregistered
+  numbers are rejected with a pointer to registration. Seeded demo accounts
+  now carry phones: buyer `09120000002`, artisan `09120000001`, admin
+  `09120000000` (password `risheh1403`).
+- **feat(auth): guest gating.** Guests may browse the entire catalog but can
+  no longer purchase or interact: `addToCartAction`, `createOrderAction` and
+  `createReviewAction` all reject anonymous callers; the client redirects
+  guests to `#/login` with a friendly toast on cart/favorite/review actions;
+  the cart view shows a login-required banner for guests (items preserved).
+- **feat(reviews):** buyers can post ratings + comments on published artworks
+  (`createReviewAction`, login-only, rate-limited, artwork rating aggregate
+  recomputed server-side); guests see a login prompt instead of the form.
+- **feat(upload): smart image compression (trust #1).** `POST /api/upload`
+  accepts JPEG/PNG/WebP/AVIF ≤ 15MB, auto-rotates (EXIF), downscales to
+  1600px long edge and re-encodes to WebP quality 80 (sharp). The ORIGINAL
+  file is stored outside the web root (`storage/private-uploads/`) and never
+  served; only the processed WebP lands in `public/uploads/`. Artisan artwork
+  form gained a «بارگذاری از دستگاه» button; `artworks.ts` accepts `/uploads/`
+  paths.
+- **feat(zoom): deep-zoom tile server + viewer (trust #2).** `GET /api/zoom`
+  serves a 256px WebP tile pyramid cropped from the source with sharp; the
+  source is capped at 2048px (`MAX_EDGE`) so full resolution can never leak —
+  max zoom equals the protected source (requirement: «معادل ۲۰۰۰ تا ۲۵۰۰px»).
+  New `DeepZoomViewer` overlay (pan, wheel, pinch, double-tap, buttons,
+  native-level tile selection, content-sized edge tiles) opened from the
+  product page button «بزرگ‌نمایی تکه‌تکه».
+- **feat(qr): authenticity QR watermark (trust #3).** Every product image
+  carries a faint QR chip (bottom-left, 45% opacity, white backing) encoding
+  `<origin>/#/verify/<کد اثر>`; scanning opens the verify page with the
+  product's full info card (image, title, artisan, description, price,
+  «مشاهده صفحه محصول و خرید»). `VerifyView` accepts `#/verify/<code>` deep
+  links and auto-runs the lookup.
+- **feat(verify): digital authenticity card.** New `CertificateCard` +
+  `CertificateOverlay` (palette-faithful, RTL) with unique artwork code,
+  hologram code, artisan, origin, dimensions/materials, official valuation,
+  issue date, signature area, big QR and site branding; «چاپ / دریافت PDF»
+  prints only the card via `body.printing-certificate` CSS (A4 landscape).
+  The card is previewed on the product page («کارت اصالت همراه سفارش») so
+  buyers see exactly what they will receive.
+- **feat(360): «نمای ۳۶۰ درجه» turntable viewer.** `Spin360` overlay on the
+  product page — drag (pointer/touch) to spin through the artwork's gallery
+  frames distributed around a virtual circle with a rotateY tilt inside each
+  segment, auto-rotate toggle, angle counter; honestly labeled «نمایشی» until
+  a dedicated frame set exists (requirement 7).
+- **feat(carousel): autoplay progress bar.** The hero bottom bar keeps «no
+  arrows» and gains a gold fill that animates over the 5s autoplay interval
+  on the active dot (paused while hovered/dragged) plus a «۴/۵» counter.
+- **feat(scripts):** `scripts/reprocess-images.mjs` — one-time bulk WebP
+  optimization for existing images (in-place for WebP ≥ 8% saving, SQL printout
+  for PNG/JPG siblings); `scripts/responsive-audit.sh` — overflow audit across
+  360→1440px for all 14 views.
+
+### Changed
+- `User.email` is now nullable (unique); all audit actors and admin contact
+  columns fall back `phone → email → name`. `SessionUser`/`SessionUserDTO`
+  expose `phone`. Admin member-request/redemption tables show `userContact`.
+- Cart actions no longer create guest carts (`ensureGuestKey` retired from
+  cart/order actions); orders are buyer-linked by definition.
+- Seed gives every demo user a unique mobile number; `phoneOtp` cleared on reseed.
+
+### Verified
+- Typecheck 0 errors, ESLint 0 errors, production build clean (routes:
+  `/`, `/api/health`, `/api/vitals`, `/api/upload`, `/api/zoom`).
+- E2E (agent-browser): register (OTP shown on screen) → login by phone →
+  browse as guest (cart/favorite redirect to login) → add to cart →
+  WELCOME-GIFT coupon (−۳۰۰٬۰۰۰) → checkout → demo payment SUCCESS →
+  order visible with discount → admin pipeline advances PAID → PREPARING;
+  360° + deep-zoom + QR deep-link `#/verify/RSH-9912` + certificate print
+  overlay verified on desktop; overflow audit clean at 360/390/560/768/1024/1440.
+
 ## [0.13.0] — Dedicated app download page (#/app)
 ## [Unreleased] — Week 13 readiness (2026-11-27)
 - fix(orders): atomic, idempotent payment finalization; guarded stock decrement in a

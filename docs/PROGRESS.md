@@ -1,10 +1,30 @@
 # PROGRESS.md — current status
 
-**Last updated:** performance pass (2026-11-09, Asia/Tehran).
-**Current phase:** Phases 0–8 complete; **performance pass (v0.9.0) complete** —
-images −58%, icon font −97%, logo splash, code splitting, RUM, DB indexes,
-responsive verified 360–1536px (see `docs/PERFORMANCE.md`). Phase 9 (GitHub/Vercel)
-prepared, pending user actions.
+**Last updated:** trust-suite + phone-auth session (2026-11-29, Asia/Tehran).
+**Current phase:** Phases 0–8 complete; performance pass (v0.9.0) complete;
+**v0.14.0 complete** — phone-identity auth with on-screen demo OTP, guest
+gating, favorites for every user, smart image compression, deep-zoom tiles,
+authenticity QR watermark + printable certificate card, 360° viewer, and a
+verified catalog→cart→checkout→order→admin pipeline with discount codes.
+
+## Session 2026-11-29 — what changed (v0.14.0)
+
+| Requirement | Result | Files |
+| --- | --- | --- |
+| 1) Responsive | overflow audit clean at 360/390/560/768/1024/1440 across 14 views; new features built mobile-first | `scripts/responsive-audit.sh` |
+| 2) Carousel | timed autoplay kept, no arrows, upgraded bottom bar (progress fill + counter) | `src/components/storefront/HeroCarousel.tsx`, `globals.css` |
+| 3) Favorites | per-user favorites in dashboard panel (`#/favorites`), heart toggle gated to logged-in users, dashboard stat link | `FavoritesView.tsx`, `RishehApp.tsx`, `DashboardView.tsx` |
+| 4) Phone auth | register = phone + on-screen demo OTP (labeled «حالت نمایشی»), login = phone + password (registered numbers only), guests can browse but cannot order/comment/favorite | `actions/auth.ts`, `LoginView.tsx`, `actions/cart.ts`, `actions/orders.ts`, migration `20261129120000` |
+| 5.1) Compression | `POST /api/upload` → WebP q80 ≤ 1600px (original kept private), upload button in artisan form, one-time `scripts/reprocess-images.mjs` | `api/upload/route.ts`, `ArtworksView.tsx` |
+| 5.2) Tile zoom | `/api/zoom` pyramid (256px tiles, source capped 2048px) + `DeepZoomViewer` overlay | `api/zoom/route.ts`, `DeepZoomViewer.tsx`, `ProductView.tsx` |
+| 5.3) QR | faint QR watermark on product images → `#/verify/<code>`; verify page shows product info card | `ArtworkQrBadge.tsx`, `actions/public.ts`, `VerifyView.tsx` |
+| 6) Verify + card | verify page auto-reads deep-linked code, product card + PDF/printable certificate card, card preview on product page | `VerifyView.tsx`, `CertificateCard.tsx` |
+| 7) 360 view | «نمای ۳۶۰ درجه» button + turntable overlay (drag, tilt, auto-rotate) | `Spin360.tsx`, `ProductView.tsx` |
+| 8) Order pipeline | catalog→cart→checkout→confirmed order→admin verified E2E incl. WELCOME-GIFT coupon (server-authoritative) | `orders.ts`, `CartView.tsx`, `AdminView.tsx` (S7 pipeline reused) |
+
+Verification evidence: typecheck 0 / lint 0 / `next build` clean; agent-browser
+journeys for register→login→guest-gating→cart→coupon→payment→orders→admin,
+360°, deep zoom, QR deep-link, favorites, review posting.
 
 ## Completed (with evidence)
 

@@ -3,6 +3,11 @@
 import { useMemo, useState } from "react";
 import { MSymbol } from "@/components/icons";
 import { ProductCard, RatingStars } from "@/components/storefront/ProductCard";
+import { ArtworkQrBadge } from "@/components/storefront/ArtworkQrBadge";
+import { DeepZoomViewer } from "@/components/storefront/DeepZoomViewer";
+import { Spin360 } from "@/components/storefront/Spin360";
+import { CertificateCard, type CertificateData } from "@/components/storefront/CertificateCard";
+import { createReviewAction } from "@/lib/actions/cart";
 import { faDate, faNum, faPrice } from "@/lib/fa";
 import type { AppData } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -15,6 +20,7 @@ type Shared = {
   onAddToCart: (id: string) => void;
   onToggleFavorite: (id: string) => void;
   isFav: (id: string) => boolean;
+  refresh: () => void;
 };
 
 const TABS = [
@@ -39,7 +45,7 @@ const FAQ = [
   },
 ];
 
-export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isFav, artworkId }: Shared & { artworkId: string }) {
+export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isFav, refresh, artworkId }: Shared & { artworkId: string }) {
   const { toast } = useToast();
   const artwork = data.artworks.find((a) => a.id === artworkId);
 
@@ -49,6 +55,36 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
   const [size, setSize] = useState(0);
   const [color, setColor] = useState(0);
   const [qty, setQty] = useState(1);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [spinOpen, setSpinOpen] = useState(false);
+
+  // review form (login required — guests can never comment)
+  const [revRating, setRevRating] = useState(5);
+  const [revText, setRevText] = useState("");
+  const [revBusy, setRevBusy] = useState(false);
+
+  const submitReview = async () => {
+    if (!data.user) {
+      toast({
+        title: "ورود لازم است",
+        description: "برای ثبت دیدگاه ابتدا وارد حساب خود شوید.",
+      });
+      navigate("login");
+      return;
+    }
+    if (!artwork) return;
+    setRevBusy(true);
+    const res = await createReviewAction({ artworkId: artwork.id, rating: revRating, comment: revText });
+    setRevBusy(false);
+    if (res.ok) {
+      toast({ title: "دیدگاه", description: res.message });
+      setRevText("");
+      setRevRating(5);
+      refresh();
+    } else {
+      toast({ title: "ثبت دیدگاه ناموفق", description: res.error, variant: "destructive" });
+    }
+  };
 
   const related = useMemo(
     () =>
@@ -58,6 +94,27 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
             .slice(0, 4)
         : [],
     [artwork, data.artworks]
+  );
+
+  // Certificate card data (shown as preview in the specs tab)
+  const certData: CertificateData | null = useMemo(
+    () =>
+      artwork
+        ? {
+            code: artwork.code,
+            hologramCode: artwork.authenticity?.hologramCode ?? null,
+            title: artwork.title,
+            image: artwork.images[0] ?? null,
+            artisan: artwork.seller.name,
+            province: artwork.province ?? null,
+            dimensions: artwork.dimensions ?? null,
+            materials: artwork.materials ?? null,
+            yearMade: artwork.yearMade ?? null,
+            price: artwork.price,
+            issuedAt: artwork.authenticity?.issuedAt ?? null,
+          }
+        : null,
+    [artwork]
   );
 
   if (!artwork) {
@@ -70,6 +127,15 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
       : 0;
 
   const addToCart = () => {
+    // Guests must sign in before any purchase action (server enforces it too)
+    if (!data.user) {
+      toast({
+        title: "ورود لازم است",
+        description: "برای افزودن به سبد خرید ابتدا وارد حساب خود شوید.",
+      });
+      navigate("login");
+      return;
+    }
     const variant = JSON.stringify({
       size: artwork.sizes[size] ? `${artwork.sizes[size].label} — ${artwork.sizes[size].dims}` : undefined,
       color: artwork.colors[color]?.label,
@@ -119,6 +185,8 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
                 alt={artwork.title}
                 className="w-full aspect-[4/3] object-cover"
               />
+              {/* Faint QR watermark — scan to open the verify page for this product */}
+              <ArtworkQrBadge code={artwork.code} size={72} className="bottom-2 left-2" />
               <div className="absolute top-3 right-3 flex flex-col gap-2 items-start">
                 {artwork.authenticity?.status === "VERIFIED" && (
                   <span className="inline-flex items-center gap-1 bg-secondary text-white text-[11px] font-bold rounded-full px-3 py-1.5 shadow">
@@ -138,6 +206,23 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
                 className="absolute top-3 left-3 w-10 h-10 rounded-full bg-surface-container-lowest/90 backdrop-blur-md text-error hover:bg-surface-container-lowest shadow-md flex items-center justify-center transition-all hover:scale-110"
               >
                 <MSymbol name={isFav(artwork.id) ? "favorite" : "favorite_border"} />
+              </button>
+            </div>
+            {/* Explore tools: 360° view + deep zoom + QR hint */}
+            <div className="grid grid-cols-2 gap-2 mt-3">
+              <button
+                onClick={() => setSpinOpen(true)}
+                className="flex items-center justify-center gap-2 rounded-xl border border-secondary/50 bg-secondary/5 text-secondary hover:bg-secondary/10 py-2.5 text-xs font-bold transition"
+              >
+                <MSymbol name="view_in_ar" size={17} />
+                نمای ۳۶۰ درجه
+              </button>
+              <button
+                onClick={() => setZoomOpen(true)}
+                className="flex items-center justify-center gap-2 rounded-xl border border-tertiary-fixed-dim/50 bg-tertiary-fixed/30 text-on-tertiary-fixed-variant hover:bg-tertiary-fixed/50 py-2.5 text-xs font-bold transition"
+              >
+                <MSymbol name="open_in_full" size={16} />
+                بزرگ‌نمایی تکه‌تکه
               </button>
             </div>
             {gallery.length > 1 && (
@@ -160,12 +245,16 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
                 ))}
               </div>
             )}
-            <div className="flex items-center gap-2 mt-3 text-xs text-on-surface-variant bg-surface-container-low rounded-xl px-3 py-2">
+            <div className="flex items-center gap-2 mt-3 text-xs text-on-surface-variant bg-surface-container-low rounded-xl px-3 py-2 flex-wrap">
               <MSymbol name="location_on" size={16} className="text-secondary" />
               دست‌بافته اصیل {artwork.province ? `• ${artwork.province}` : ""}
               <span className="mx-1 text-outline-variant">|</span>
               کد شناسه: <span className="font-bold text-primary">{artwork.code}</span>
             </div>
+            <p className="flex items-start gap-1.5 text-[11px] text-outline mt-2 px-1">
+              <MSymbol name="qr_code_2" size={14} className="shrink-0 mt-0.5 text-secondary" />
+              کد QR کمرنگ روی تصویر، شناسنامه این اثر است؛ با اسکن آن، صفحه استعلام اصالت همین کالا باز می‌شود.
+            </p>
           </div>
 
           {/* ===== Purchase panel ===== */}
@@ -451,11 +540,97 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
                     </p>
                   </div>
                 )}
+
+                {/* Certificate card preview — the physical/digital card buyers receive */}
+                <div className="rounded-2xl border border-brand-gold/50 bg-brand-gold/5 p-4">
+                  <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+                    <h4 className="font-headline-sm text-primary font-bold flex items-center gap-2">
+                      <MSymbol name="badge" className="text-on-tertiary-container" />
+                      کارت اصالت همراه سفارش
+                    </h4>
+                    <span className="text-[11px] font-bold text-on-tertiary-container bg-tertiary-fixed/40 rounded-full px-3 py-1">
+                      نسخه چاپی + PDF همراه کالا تحویل می‌شود
+                    </span>
+                  </div>
+                  <p className="text-xs text-on-surface-variant leading-relaxed mb-3">
+                    با هر خرید، کارت اصالت اختصاصی همین اثر — شامل کد یکتا، کد هولوگرام، مشخصات استادکار و کد QR استعلام
+                    برخط — همراه سفارش تحویل داده می‌شود. پیش‌نمایش کارت این اثر:
+                  </p>
+                  <div className="certificate-preview origin-top scale-[0.92] sm:scale-100">
+                    {certData && <CertificateCard d={certData} />}
+                  </div>
+                </div>
               </div>
             )}
 
             {tab === "reviews" && (
               <div className="flex flex-col gap-3">
+                {/* Review form — login required (guests can never comment) */}
+                {data.user ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void submitReview();
+                    }}
+                    className="rounded-2xl border border-outline-variant/40 bg-surface-container-low p-4 flex flex-col gap-3"
+                  >
+                    <p className="text-sm font-bold text-primary flex items-center gap-1.5">
+                      <MSymbol name="rate_review" size={17} className="text-secondary" />
+                      ثبت دیدگاه شما درباره این اثر
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs text-on-surface-variant">امتیاز:</span>
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setRevRating(n)}
+                          aria-label={`${n} ستاره`}
+                          className={cn(
+                            "transition",
+                            n <= revRating ? "text-saffron" : "text-outline-variant/50 hover:text-saffron/60"
+                          )}
+                        >
+                          <MSymbol name="star" size={22} filled={n <= revRating} />
+                        </button>
+                      ))}
+                    </div>
+                    <textarea
+                      value={revText}
+                      onChange={(e) => setRevText(e.target.value)}
+                      rows={3}
+                      required
+                      minLength={5}
+                      placeholder="تجربه خود از کیفیت، اصالت و بسته‌بندی این اثر را بنویسید…"
+                      className="bg-surface-bright rounded-xl px-3 py-2.5 text-sm border border-outline-variant/40 focus:outline-none focus:ring-1 focus:ring-primary resize-none"
+                    />
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <p className="text-[10px] text-outline">دیدگاه شما پس از ثبت با نام «{data.user.name}» نمایش داده می‌شود.</p>
+                      <button
+                        type="submit"
+                        disabled={revBusy || revText.trim().length < 5}
+                        className="bg-primary-container text-on-primary rounded-xl px-5 py-2.5 text-xs font-bold hover:bg-secondary transition disabled:opacity-60"
+                      >
+                        {revBusy ? "در حال ارسال…" : "ثبت دیدگاه"}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="rounded-2xl border border-tertiary-fixed-dim/50 bg-tertiary-fixed/30 p-4 flex items-start gap-2.5">
+                    <MSymbol name="lock_person" size={20} className="text-on-tertiary-fixed-variant shrink-0 mt-0.5" />
+                    <div className="text-[11px] text-on-tertiary-fixed-variant leading-relaxed">
+                      برای ثبت دیدگاه یا علاقه‌مندی باید وارد حساب خود شوید؛ بازدید و مشاهده کامل آثار برای همه آزاد است.
+                      <button
+                        onClick={() => navigate("login")}
+                        className="mr-2 inline-flex items-center gap-1 bg-primary text-on-primary rounded-lg px-3 py-1.5 font-bold hover:bg-secondary transition"
+                      >
+                        ورود | ثبت‌نام
+                        <MSymbol name="login" size={13} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {artwork.reviews.length === 0 ? (
                   <div className="text-center py-8">
                     <MSymbol name="forum" size={40} className="text-outline" />
@@ -520,6 +695,20 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
           </div>
         )}
       </div>
+
+      {/* ===== 360° and deep-zoom overlays ===== */}
+      {spinOpen && (
+        <Spin360 images={gallery} title={artwork.title} onClose={() => setSpinOpen(false)} />
+      )}
+      {zoomOpen && (
+        <DeepZoomViewer
+          artworkId={artwork.id}
+          imageIndex={activeImg}
+          previewUrl={gallery[activeImg] ?? ""}
+          title={artwork.title}
+          onClose={() => setZoomOpen(false)}
+        />
+      )}
     </div>
   );
 }

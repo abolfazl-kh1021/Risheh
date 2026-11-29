@@ -562,7 +562,7 @@ export function AdminDiscountsSection({ data, refresh }: Props) {
               <div key={r.id} className="flex items-center justify-between text-[11px] bg-surface-container-low rounded-xl p-2.5">
                 <div>
                   <span className="font-bold text-primary font-mono" dir="ltr">{r.code}</span>
-                  <span className="text-outline"> — {r.userName} ({r.userEmail})</span>
+                  <span className="text-outline"> — {r.userName} ({r.userContact})</span>
                   <p className="text-outline">{r.codeTitle}</p>
                 </div>
                 <span className="text-outline shrink-0">{faDate(r.createdAt)}</span>

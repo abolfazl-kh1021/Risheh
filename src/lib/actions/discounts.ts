@@ -210,7 +210,7 @@ export async function joinCampaignAction(
   if (exists) return { ok: false, error: "این اثر از قبل در کمپین حاضر است." };
 
   await db.discountArtwork.create({ data: { campaignId, artworkId } });
-  await audit(user.email, "DISCOUNT_JOIN", artwork.code, `مشارکت در کمپین ${campaign.title}`);
+  await audit(user.phone ?? user.email ?? user.name, "DISCOUNT_JOIN", artwork.code, `مشارکت در کمپین ${campaign.title}`);
   invalidatePublicCatalog();
   revalidatePath("/");
   return { ok: true, message: `اثر «${artwork.title}» به کمپین «${campaign.title}» افزوده شد.` };
@@ -237,7 +237,7 @@ export async function leaveCampaignAction(
   }
 
   await db.discountArtwork.delete({ where: { id: link.id } });
-  await audit(user.email, "DISCOUNT_LEAVE", link.artwork.code, `خروج از کمپین ${link.campaign.title}`);
+  await audit(user.phone ?? user.email ?? user.name, "DISCOUNT_LEAVE", link.artwork.code, `خروج از کمپین ${link.campaign.title}`);
   invalidatePublicCatalog();
   revalidatePath("/");
   return { ok: true, message: `اثر «${link.artwork.title}» از کمپین خارج شد.` };
@@ -287,7 +287,7 @@ export async function createDiscountCampaignAction(
   });
 
   await audit(
-    admin.email,
+    admin.phone ?? admin.email ?? admin.name,
     "DISCOUNT_CAMPAIGN_CREATE",
     campaign.title,
     `${occasion} — ${artworks.length} اثر، مهلت ${days} روز`
@@ -310,7 +310,7 @@ export async function toggleDiscountCampaignAction(
   if (!campaign) return { ok: false, error: "کمپین یافت نشد." };
 
   await db.discountCampaign.update({ where: { id: campaignId }, data: { active } });
-  await audit(admin.email, active ? "DISCOUNT_CAMPAIGN_ON" : "DISCOUNT_CAMPAIGN_OFF", campaign.title);
+  await audit(admin.phone ?? admin.email ?? admin.name, active ? "DISCOUNT_CAMPAIGN_ON" : "DISCOUNT_CAMPAIGN_OFF", campaign.title);
   invalidatePublicCatalog();
   revalidatePath("/");
   return { ok: true, message: active ? "کمپین فعال شد." : "کمپین غیرفعال شد." };
@@ -323,7 +323,7 @@ export async function deleteDiscountCampaignAction(campaignId: string): Promise<
   if (!campaign) return { ok: false, error: "کمپین یافت نشد." };
 
   await db.discountCampaign.delete({ where: { id: campaignId } });
-  await audit(admin.email, "DISCOUNT_CAMPAIGN_DELETE", campaign.title, campaign.occasion);
+  await audit(admin.phone ?? admin.email ?? admin.name, "DISCOUNT_CAMPAIGN_DELETE", campaign.title, campaign.occasion);
   invalidatePublicCatalog();
   revalidatePath("/");
   return { ok: true, message: `کمپین «${campaign.title}» حذف شد (کدها مستقل باقی می‌مانند).` };
@@ -342,7 +342,7 @@ export async function removeCampaignArtworkAction(
   if (!link) return { ok: false, error: "این اثر در کمپین حاضر نیست." };
 
   await db.discountArtwork.delete({ where: { id: link.id } });
-  await audit(admin.email, "DISCOUNT_CAMPAIGN_REMOVE", link.artwork.code, "حذف اثر از کمپین");
+  await audit(admin.phone ?? admin.email ?? admin.name, "DISCOUNT_CAMPAIGN_REMOVE", link.artwork.code, "حذف اثر از کمپین");
   invalidatePublicCatalog();
   revalidatePath("/");
   return { ok: true, message: "اثر از کمپین حذف شد." };
@@ -415,7 +415,7 @@ export async function createDiscountCodeAction(
   });
 
   await audit(
-    admin.email,
+    admin.phone ?? admin.email ?? admin.name,
     "DISCOUNT_CODE_CREATE",
     codeText,
     `${discountValueFa(v.kind, v.amount)} — مخاطب ${v.audience} — ظرفیت ${v.maxUses}`
@@ -435,7 +435,7 @@ export async function toggleDiscountCodeAction(
   if (!code) return { ok: false, error: "کد یافت نشد." };
 
   await db.discountCode.update({ where: { id: codeId }, data: { active } });
-  await audit(admin.email, active ? "DISCOUNT_CODE_ON" : "DISCOUNT_CODE_OFF", code.code);
+  await audit(admin.phone ?? admin.email ?? admin.name, active ? "DISCOUNT_CODE_ON" : "DISCOUNT_CODE_OFF", code.code);
   invalidatePublicCatalog();
   revalidatePath("/");
   return { ok: true, message: active ? "کد فعال شد." : "کد غیرفعال شد." };
@@ -448,7 +448,7 @@ export async function deleteDiscountCodeAction(codeId: string): Promise<ActionRe
   if (!code) return { ok: false, error: "کد یافت نشد." };
 
   await db.discountCode.delete({ where: { id: codeId } });
-  await audit(admin.email, "DISCOUNT_CODE_DELETE", code.code, code.title);
+  await audit(admin.phone ?? admin.email ?? admin.name, "DISCOUNT_CODE_DELETE", code.code, code.title);
   invalidatePublicCatalog();
   revalidatePath("/");
   return { ok: true, message: `کد «${code.code}» حذف شد.` };
@@ -467,7 +467,7 @@ export async function resetCodeUsageAction(codeId: string): Promise<ActionResult
       db.discountCode.update({ where: { id: codeId }, data: { usedCount: 0 } }),
     ])
   );
-  await audit(admin.email, "DISCOUNT_CODE_RESET", code.code, "صفری‌سازی شمارش استفاده");
+  await audit(admin.phone ?? admin.email ?? admin.name, "DISCOUNT_CODE_RESET", code.code, "صفری‌سازی شمارش استفاده");
   revalidatePath("/");
   return { ok: true, message: `شمارش استفاده از کد «${code.code}» صفر شد.` };
 }

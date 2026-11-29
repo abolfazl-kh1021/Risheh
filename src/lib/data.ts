@@ -82,7 +82,7 @@ export function mapArtwork(a: ArtworkWithRelations): ArtworkDTO {
 }
 
 export function mapOrder(o: Prisma.OrderGetPayload<{
-  include: { items: true; tracking: true; payments: true };
+  include: { items: { include: { artwork: { select: { code: true } } } }; tracking: true; payments: true };
 }>): OrderDTO {
   return {
     id: o.id,
@@ -99,14 +99,17 @@ export function mapOrder(o: Prisma.OrderGetPayload<{
     total: o.total,
     status: o.status,
     createdAt: o.createdAt.toISOString(),
-    items: o.items.map((i) => ({
-      id: i.id,
-      title: i.titleSnapshot,
-      image: i.imageSnapshot,
-      unitPrice: i.unitPrice,
-      quantity: i.quantity,
-      sellerId: i.sellerId,
-    })),
+    items: o.items.map(
+      (i: (typeof o.items)[number] & { artwork?: { code?: string } }) => ({
+        id: i.id,
+        title: i.titleSnapshot,
+        image: i.imageSnapshot,
+        unitPrice: i.unitPrice,
+        quantity: i.quantity,
+        sellerId: i.sellerId,
+        artworkCode: i.artwork?.code ?? null,
+      })
+    ),
     tracking: o.tracking.map((t) => ({
       id: t.id,
       status: t.status,
@@ -256,7 +259,7 @@ export async function loadAppData(): Promise<AppData> {
     const [orders, favs] = await Promise.all([
       db.order.findMany({
         where: { buyerId: user.id },
-        include: { items: true, tracking: true, payments: true },
+        include: { items: { include: { artwork: { select: { code: true } } } }, tracking: true, payments: true },
         orderBy: { createdAt: "desc" },
       }),
       db.favorite.findMany({ where: { userId: user.id }, select: { artworkId: true } }),
@@ -280,7 +283,7 @@ export async function loadAppData(): Promise<AppData> {
       }),
       db.order.findMany({
         where: { items: { some: { sellerId: user.id } }, status: { in: ["PAID", "PREPARING", "SHIPPED", "DELIVERED"] } },
-        include: { items: true, tracking: true, payments: true },
+        include: { items: { include: { artwork: { select: { code: true } } } }, tracking: true, payments: true },
         orderBy: { createdAt: "desc" },
       }),
       db.ledgerEntry.findMany({ where: { sellerId: user.id }, orderBy: { createdAt: "desc" }, take: 50 }),
@@ -352,7 +355,7 @@ export async function loadAppData(): Promise<AppData> {
         // Admin also operates the shop-side order pipeline (M7): all active orders.
         db.order.findMany({
           where: { status: { in: ["PAID", "PREPARING", "SHIPPED", "DELIVERED"] } },
-          include: { items: true, tracking: true, payments: true },
+          include: { items: { include: { artwork: { select: { code: true } } } }, tracking: true, payments: true },
           orderBy: { createdAt: "desc" },
         }),
       ]);
@@ -375,7 +378,7 @@ export async function loadAppData(): Promise<AppData> {
         status: m.status,
         createdAt: m.createdAt.toISOString(),
         userName: m.user.name,
-        userEmail: m.user.email,
+        userContact: m.user.phone ?? m.user.email ?? "—",
       })),
       plans: plansRaw.map(mapPlan),
       transactions: txns.map((t) => ({
@@ -578,7 +581,7 @@ async function loadAdminDiscounts(): Promise<NonNullable<AppData["admin"]>["disc
     code: r.code.code,
     codeTitle: r.code.title,
     userName: r.user.name,
-    userEmail: r.user.email,
+    userContact: r.user.phone ?? r.user.email ?? "—",
     status: r.status,
     createdAt: r.createdAt.toISOString(),
   }));

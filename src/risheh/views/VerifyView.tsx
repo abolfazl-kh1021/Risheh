@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { MSymbol } from "@/components/icons";
-import { faDate, LAB_STATUS_FA } from "@/lib/fa";
+import { faDate, faPrice, LAB_STATUS_FA } from "@/lib/fa";
 import { verifyAuthenticityAction, type VerifyResult } from "@/lib/actions/public";
+import { CertificateOverlay, type CertificateData } from "@/components/storefront/CertificateCard";
 
 const SAMPLE_TIMELINE = [
   { date: "پاییز ۱۴۰۰", title: "ریسندگی ابریشم", desc: "استحصال پیله‌های مرغوب و دست‌ریس الیاف خالص در کارگاه سنتی حومه شیراز." },
@@ -20,12 +21,16 @@ const SECURITY_GUIDE = [
   { icon: "security", title: "نخ امنیتی در بافت شناسنامه", desc: "شناسنامه فیزیکی روی کاغذ پنبه‌ای زرافشان چاپ شده و در برابر نور ماوراءبنفش، تارهای طلایی درخشان هویدا می‌شود." },
 ];
 
-export function VerifyView() {
+type Props = { param?: string };
+
+export function VerifyView({ param }: Props) {
   const { toast } = useToast();
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(param ?? "");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Extract<VerifyResult, { ok: true }> | null>(null);
   const [searched, setSearched] = useState(false);
+  const [certOpen, setCertOpen] = useState(false);
+  const autoRan = useRef(false);
 
   const doVerify = async (value?: string) => {
     const target = (value ?? code).trim();
@@ -41,12 +46,38 @@ export function VerifyView() {
     }
   };
 
+  // QR deep-link: #/verify/<code> auto-runs the lookup once on mount.
+  // Deferred with setTimeout so the state updates happen outside the effect body.
+  useEffect(() => {
+    if (autoRan.current || !param) return;
+    autoRan.current = true;
+    const t = setTimeout(() => void doVerify(param), 0);
+    return () => clearTimeout(t);
+  }, [param]);
+
+  const certData: CertificateData | null =
+    result && result.state === "VERIFIED" && result.code
+      ? {
+          code: result.code,
+          hologramCode: result.hologramCode,
+          title: result.title ?? "",
+          image: result.image ?? null,
+          artisan: result.sellerName ?? "—",
+          province: result.province ?? null,
+          dimensions: result.dimensions ?? null,
+          materials: result.materials ?? null,
+          yearMade: result.yearMade ?? null,
+          price: result.price ?? null,
+          issuedAt: result.issuedAt ?? null,
+        }
+      : null;
+
   return (
     <div className="pb-space-xl">
       {/* ===== Header band ===== */}
       <section className="bg-gradient-to-l from-primary-container via-[#0a332f] to-primary text-surface-bright">
         <div className="max-w-7xl mx-auto px-gutter py-space-lg">
-          <div className="flex items-center gap-2 text-tertiary-fixed-dim text-xs font-bold mb-2">
+          <div className="flex items-center gap-2 text-tertiary-fixed-dim text-xs font-bold mb-2 flex-wrap">
             <MSymbol name="verified" size={16} />
             سامانه استعلام شناسنامه اصالت ریشه
             <span className="text-on-primary-container">✦</span>
@@ -56,9 +87,8 @@ export function VerifyView() {
             استعلام برخط شناسنامه اصالت و ردگیری تبار اثر
           </h1>
           <p className="text-sm text-on-primary-container max-w-3xl leading-relaxed">
-            آثار منتشرشده ریشه شناسنامه‌ای با کد یکتا در پایگاه‌داده همین سامانه دارند؛ کد را وارد کنید و وضعیت
-            ثبت‌شده آن را ببینید. این استعلام جست‌وجو در رکوردهای داخلی ریشه است، نه گواهی یک آزمایشگاه یا مرجع
-            مستقل بیرونی.
+            آثار منتشرشده ریشه شناسنامه‌ای با کد یکتا در پایگاه‌داده همین سامانه دارند؛ کد را وارد کنید یا کد QR روی تصویر
+            محصول را اسکن کنید تا کالا به همراه اطلاعات کاملش نمایش داده شود.
           </p>
         </div>
       </section>
@@ -66,8 +96,8 @@ export function VerifyView() {
       {/* ===== Search ===== */}
       <section className="max-w-3xl mx-auto px-gutter -mt-6">
         <div className="bg-surface-container-lowest rounded-2xl elevation-2 p-4 border border-outline-variant/40">
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
+          <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+            <div className="relative flex-1 min-w-0">
               <input
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
@@ -91,19 +121,6 @@ export function VerifyView() {
               <MSymbol name="policy" size={18} />
               {busy ? "در حال استعلام…" : "استعلام و صدور کارنامه"}
             </button>
-            <button
-              onClick={() =>
-                toast({
-                  title: "اسکن QR",
-                  description: "دسترسی به دوربین در این محیط نمایشی فراهم نیست؛ لطفاً کد را دستی وارد کنید.",
-                })
-              }
-              className="bg-surface-container-high text-primary hover:bg-surface-variant p-3 rounded-xl flex items-center justify-center transition-colors shrink-0"
-              title="اسکن کد QR پلاک فلزی"
-              aria-label="اسکن کد QR"
-            >
-              <MSymbol name="qr_code_scanner" size={20} />
-            </button>
           </div>
           <div className="flex items-center justify-between flex-wrap gap-x-4 gap-y-1.5 mt-3 text-[11px] text-outline">
             <span className="flex items-center gap-1">
@@ -111,8 +128,8 @@ export function VerifyView() {
               منبع نتیجه: رکوردهای ثبت‌شده در پایگاه‌داده ریشه
             </span>
             <span className="flex items-center gap-1">
-              <MSymbol name="history_edu" size={13} />
-              نتیجه به‌روز بودن رکورد را تضمین می‌کند، نه اصالت فیزیکی اثر را
+              <MSymbol name="qr_code_2" size={13} />
+              یا کد QR کمرنگ روی تصویر هر محصول را اسکن کنید
             </span>
           </div>
         </div>
@@ -130,11 +147,76 @@ export function VerifyView() {
               نمی‌شود. (حالت نمایشی پروژه)
             </span>
           </div>
+
           {result.state === "VERIFIED" && (
             <div className="flex flex-col gap-4">
+              {/* ===== Product card — the scanned goods with full info ===== */}
+              {result.artworkId && (
+                <div className="rounded-3xl overflow-hidden elevation-2 bg-surface-container-lowest border border-brand-gold/50">
+                  <div className="bg-brand-gold/15 px-5 py-3 flex items-center gap-2 border-b border-brand-gold/30">
+                    <MSymbol name="qr_code_2" size={18} className="text-on-tertiary-container" />
+                    <span className="text-xs font-black text-on-tertiary-container">
+                      کالای استعلام‌شده — این کد QR متعلق به همین محصول است
+                    </span>
+                  </div>
+                  <div className="p-4 sm:p-5 grid grid-cols-1 sm:grid-cols-[auto_1fr] gap-4 items-start">
+                    <button
+                      onClick={() => (window.location.hash = `#/product/${result.artworkId}`)}
+                      className="w-full sm:w-44 aspect-square rounded-2xl overflow-hidden border border-outline-variant/40 bg-surface-container-low hover:border-brand-gold/60 transition group"
+                      aria-label="مشاهده صفحه محصول"
+                    >
+                      {result.image ? (
+                        <img
+                          src={result.image}
+                          alt={result.title ?? ""}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-outline">
+                          <MSymbol name="image" size={30} />
+                        </div>
+                      )}
+                    </button>
+                    <div className="flex flex-col gap-2 min-w-0">
+                      <h3 className="font-headline-md text-primary font-bold">{result.title}</h3>
+                      <p className="text-xs text-on-surface-variant flex items-center gap-1.5 flex-wrap">
+                        <MSymbol name="palette" size={14} className="text-secondary" />
+                        استادکار: {result.sellerName}
+                        {result.province ? ` • ${result.province}` : ""}
+                      </p>
+                      {result.description && (
+                        <p className="text-xs text-on-surface-variant leading-relaxed line-clamp-3">
+                          {result.description}
+                        </p>
+                      )}
+                      <div className="flex items-baseline gap-2 pt-1">
+                        <span className="text-lg font-black text-primary">{faPrice(result.price ?? 0)}</span>
+                        <span className="text-xs text-on-surface-variant">تومان</span>
+                      </div>
+                      <div className="flex items-center gap-2 mt-1 flex-wrap">
+                        <button
+                          onClick={() => (window.location.hash = `#/product/${result.artworkId}`)}
+                          className="bg-primary text-on-primary rounded-xl px-4 py-2.5 text-xs font-bold hover:bg-secondary transition flex items-center gap-1.5"
+                        >
+                          <MSymbol name="storefront" size={15} />
+                          مشاهده صفحه محصول و خرید
+                        </button>
+                        <button
+                          onClick={() => setCertOpen(true)}
+                          className="border border-brand-gold/60 text-on-tertiary-container hover:bg-brand-gold/10 rounded-xl px-4 py-2.5 text-xs font-bold transition flex items-center gap-1.5"
+                        >
+                          <MSymbol name="picture_as_pdf" size={15} />
+                          دریافت کارت اصالت (PDF)
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               {/* Certificate */}
               <div className="rounded-3xl overflow-hidden elevation-2 bg-surface-container-lowest border-2 border-tertiary-fixed-dim">
-                <div className="bg-tertiary-fixed/40 px-5 py-3 flex items-center justify-between border-b border-tertiary-fixed-dim/50">
+                <div className="bg-tertiary-fixed/40 px-5 py-3 flex items-center justify-between border-b border-tertiary-fixed-dim/50 flex-wrap gap-1">
                   <div className="flex items-center gap-2 text-on-tertiary-fixed-variant">
                     <MSymbol name="spa" size={20} />
                     <span className="text-xs font-bold tracking-wide">RISHEH ARTISAN VERIFICATION ARCHIVE — DEMO</span>
@@ -263,6 +345,14 @@ export function VerifyView() {
               </p>
               {result.title && <p className="text-sm text-on-tertiary-fixed-variant mt-1">{result.title}</p>}
               {result.code && <p className="text-xs font-bold text-on-tertiary-fixed-variant mt-1">کد اثر: {result.code}</p>}
+              {result.artworkId && (
+                <button
+                  onClick={() => (window.location.hash = `#/product/${result.artworkId}`)}
+                  className="mt-3 bg-primary text-on-primary rounded-xl px-4 py-2 text-xs font-bold hover:bg-secondary transition"
+                >
+                  مشاهده صفحه محصول
+                </button>
+              )}
               <p className="text-xs text-on-tertiary-fixed-variant mt-3 leading-relaxed max-w-md mx-auto">
                 {result.message} وضعیت آزمایشگاه: {LAB_STATUS_FA[result.labStatus ?? "QUEUED"] ?? result.labStatus}
               </p>
@@ -298,12 +388,16 @@ export function VerifyView() {
             </h3>
             <ul className="text-xs text-on-surface-variant leading-relaxed flex flex-col gap-1.5 list-disc pr-5">
               <li>نتیجه استعلام از رکوردهای ثبت‌شده در پایگاه‌داده ریشه خوانده می‌شود؛ نه از آزمایشگاه یا مرجع بیرونی.</li>
+              <li>روی تصویر هر محصول یک کد QR کمرنگ وجود دارد؛ اسکن آن مستقیماً همین صفحه را با اطلاعات کامل کالا باز می‌کند.</li>
               <li>نتیجه «یافت نشد» به معنای تقلبی بودن اثر نیست؛ اثر ممکن است در زنجیره تایید ریشه ثبت نشده باشد.</li>
               <li>برای بررسی حضوری و مطالبه اصالت با پشتیبانی ریشه تماس بگیرید: ۰۲۱-۱۲۳۴۵۶۷۸</li>
             </ul>
           </div>
         </section>
       )}
+
+      {/* Certificate card overlay (print / PDF) */}
+      {certOpen && certData && <CertificateOverlay d={certData} onClose={() => setCertOpen(false)} />}
     </div>
   );
 }

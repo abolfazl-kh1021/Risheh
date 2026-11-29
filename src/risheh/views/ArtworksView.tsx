@@ -293,6 +293,34 @@ function ArtworkEditor({
   const [busy, setBusy] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
   const [galleryIndex, setGalleryIndex] = useState(0);
+  const [uploading, setUploading] = useState(false);
+
+  // Smart upload → /api/upload (sharp → WebP q80, originals kept private)
+  const uploadFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    const added: string[] = [];
+    for (const file of Array.from(files).slice(0, 8 - form.images.length)) {
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/upload", { method: "POST", body: fd });
+        const json = (await res.json()) as { ok: boolean; path?: string; error?: string };
+        if (json.ok && json.path) added.push(json.path);
+        else toast({ title: "بارگذاری ناموفق", description: json.error ?? "خطای نامشخص", variant: "destructive" });
+      } catch {
+        toast({ title: "بارگذاری ناموفق", description: "اتصال به سرور برقرار نشد.", variant: "destructive" });
+      }
+    }
+    if (added.length) {
+      setForm((f) => (f.images.length + added.length <= 8 ? { ...f, images: [...f.images, ...added] } : f));
+      toast({
+        title: "فشرده‌سازی هوشمند",
+        description: "تصاویر به WebP با کیفیت ۸۰٪ تبدیل شدند؛ نسخه اصلی در فضای خصوصی نگهداری می‌شود.",
+      });
+    }
+    setUploading(false);
+  };
 
   const activeImage = form.images[galleryIndex];
 
@@ -327,8 +355,8 @@ function ArtworkEditor({
         <div className="p-5">
           <p className="text-[11px] text-on-surface-variant bg-tertiary-fixed/40 border border-tertiary-fixed-dim/60 rounded-xl p-3 mb-4 leading-relaxed">
             مشخصات اثر را وارد نمایید؛ اثر پس از اعتبارسنجی کارشناس و آزمون‌های آزمایشگاه اصالت به خریداران نمایش
-            داده می‌شود. (حالت نمایشی: بارگذاری فایل نیازمند سرویس ذخیره‌سازی است؛ تصاویر را از کتابخانه تصاویر
-            ریشه انتخاب کنید.)
+            داده می‌شود. تصاویر بارگذاری‌شده به‌صورت خودکار به WebP با کیفیت ۸۰٪ فشرده می‌شوند (نسخه اصلی در فضای
+            خصوصی ذخیره می‌شود) و برای خریداران، بزرگ‌نمایی تکه‌تکه و کارت اصالت QR‌دار فراهم است.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -378,17 +406,38 @@ function ArtworkEditor({
 
             {/* Images */}
             <div className="md:col-span-2">
-              <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
                 <span className="text-[11px] font-bold text-on-surface-variant">
-                  تصاویر اثر * <span className="text-outline">(دست‌کم یک تصویر — فرمت‌های JPG، PNG)</span>
+                  تصاویر اثر * <span className="text-outline">(دست‌کم یک تصویر — تا ۸ تصویر)</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShowLibrary(true)}
-                  className="px-3.5 py-1.5 rounded-lg bg-surface-container-lowest text-secondary border border-secondary text-xs font-bold hover:bg-secondary hover:text-on-secondary transition-colors"
-                >
-                  انتخاب از کتابخانه تصاویر
-                </button>
+                <div className="flex items-center gap-2">
+                  <label
+                    className={cn(
+                      "px-3.5 py-1.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition-colors cursor-pointer flex items-center gap-1.5",
+                      (uploading || form.images.length >= 8) && "opacity-60 pointer-events-none"
+                    )}
+                  >
+                    <MSymbol name="cloud_upload" size={15} />
+                    {uploading ? "در حال فشرده‌سازی…" : "بارگذاری از دستگاه"}
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      multiple
+                      hidden
+                      onChange={(e) => {
+                        void uploadFiles(e.target.files);
+                        e.currentTarget.value = "";
+                      }}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setShowLibrary(true)}
+                    className="px-3.5 py-1.5 rounded-lg bg-surface-container-lowest text-secondary border border-secondary text-xs font-bold hover:bg-secondary hover:text-on-secondary transition-colors"
+                  >
+                    انتخاب از کتابخانه تصاویر
+                  </button>
+                </div>
               </div>
               <div className="flex gap-2 flex-wrap">
                 {form.images.map((img, i) => (

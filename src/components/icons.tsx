@@ -139,6 +139,25 @@ const ICON_CODEPOINTS: Record<string, number> = {
   location_off: 0xE0C7,
   wifi_off: 0xE6C5,
   workspace_premium: 0xE7AF,
+  // --- image-trust & 360 features (rendered from the full symbol font) ---
+  zoom_in: 0xE8FF,
+  zoom_out: 0xE900,
+  view_in_ar: 0xEFC9,
+  rotate_right: 0xE41A,
+  close_fullscreen: 0xF1CF,
+  open_in_full: 0xF1CE,
+  pause_circle: 0xE1A2,
+  play_circle: 0xE1C4,
+  restart_alt: 0xF053,
+  print: 0xE8AD,
+  picture_as_pdf: 0xE415,
+  cloud_upload: 0xE2C3,
+  swipe_right_alt: 0xEB56,
+  lock_reset: 0xEADE,
+  rate_review: 0xE560,
+  straighten: 0xE41C,
+  layers: 0xE53B,
+  image: 0xE3F4,
 };
 
 export function MSymbol({

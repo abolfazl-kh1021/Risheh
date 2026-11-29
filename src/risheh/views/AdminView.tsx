@@ -187,7 +187,7 @@ export function AdminView({ data, navigate, refresh }: Props) {
                           </span>
                         </p>
                         <p className="text-outline">
-                          {m.userName} ({m.userEmail}) • {m.province} • پلن {m.planId} {m.portfolio ? `• نمونه‌کار: ${m.portfolio}` : ""}
+                          {m.userName} ({m.userContact}) • {m.province} • پلن {m.planId} {m.portfolio ? `• نمونه‌کار: ${m.portfolio}` : ""}
                         </p>
                         <p className="text-outline">{faDateTime(m.createdAt)}</p>
                       </div>

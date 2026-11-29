@@ -54,6 +54,7 @@ async function main() {
   await db.artwork.deleteMany();
   await db.category.deleteMany();
   await db.session.deleteMany();
+  await db.phoneOtp.deleteMany();
   await db.user.deleteMany();
 
   // ---------------- Users ----------------
@@ -65,7 +66,7 @@ async function main() {
       passwordHash: pass(),
       name: "مدیریت ریشه",
       role: "ADMIN",
-      phone: "021-12345678",
+      phone: "09120000000",
       verified: true,
     },
   });
@@ -80,6 +81,7 @@ async function main() {
       province: "اصفهان",
       bio: "پیشکسوت میناکاری و قلم‌زنی اصفهان با بیش از ۳۵ سال فعالیت در میدان نقش‌جهان؛ دارنده نشان درجه‌یک هنری وزارت میراث فرهنگی.",
       avatar: localImg("img_2e787d364347.webp"),
+      phone: "09120000001",
       planId: "gold",
       verified: true,
     },
@@ -147,7 +149,7 @@ async function main() {
       passwordHash: pass(),
       name: "آرش کامانی",
       role: "BUYER",
-      phone: "09121234567",
+      phone: "09120000002",
     },
   });
 

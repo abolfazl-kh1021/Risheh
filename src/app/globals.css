@@ -446,3 +446,39 @@
     background: #fbf5eb;
   }
 }
+
+/* ---------------- Hero carousel autoplay progress (bottom bar) ---------------- */
+@keyframes dotProgress {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+.dot-progress-fill {
+  animation: dotProgress 5s linear forwards;
+  transform-origin: right;
+}
+
+/* ---------------- Print: certificate card only ---------------- */
+@media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+  body.printing-certificate * {
+    visibility: hidden !important;
+  }
+  body.printing-certificate .certificate-print-area,
+  body.printing-certificate .certificate-print-area * {
+    visibility: visible !important;
+  }
+  body.printing-certificate .certificate-print-area {
+    position: fixed !important;
+    inset: 0 !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    background: #ffffff !important;
+  }
+  body.printing-certificate .certificate-no-print {
+    display: none !important;
+  }
+}

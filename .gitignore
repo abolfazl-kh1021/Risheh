@@ -62,3 +62,8 @@ server.log
 
 # sandbox runtime artifacts
 /.zscripts
+
+# image-trust runtime storage (uploaded originals are private; processed uploads may be volume-mounted)
+/storage/
+/public/uploads/*
+!/public/uploads/.gitkeep

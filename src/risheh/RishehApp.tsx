@@ -129,6 +129,15 @@ export function RishehApp({ data: rawData }: { data: AppData }) {
 
   const handleAddToCart = useCallback(
     async (artworkId: string) => {
+      // Guests can browse everything but must sign in before any purchase action.
+      if (!data.user) {
+        toast({
+          title: "ورود لازم است",
+          description: "برای افزودن به سبد خرید ابتدا وارد حساب خود شوید.",
+        });
+        navigate("login");
+        return;
+      }
       const res = await addToCartAction({ artworkId, quantity: 1 });
       if (res.ok) {
         toast({ title: "سبد خرید", description: res.message ?? "به سبد افزوده شد." });
@@ -137,7 +146,7 @@ export function RishehApp({ data: rawData }: { data: AppData }) {
         toast({ title: "خطا", description: res.error, variant: "destructive" });
       }
     },
-    [toast, refresh]
+    [data.user, toast, refresh, navigate]
   );
 
   // ---- Optimistic favorites (PERFORMANCE.md item 16) ----
@@ -154,6 +163,15 @@ export function RishehApp({ data: rawData }: { data: AppData }) {
 
   const handleToggleFavorite = useCallback(
     async (artworkId: string) => {
+      // Guests can browse everything but must sign in to save favorites.
+      if (!data.user) {
+        toast({
+          title: "ورود لازم است",
+          description: "برای ذخیره علاقه‌مندی‌ها ابتدا وارد حساب خود شوید.",
+        });
+        navigate("login");
+        return;
+      }
       if (inFlight.current.has(artworkId)) return;
       inFlight.current.add(artworkId);
       const current = isFav(artworkId);
@@ -178,7 +196,7 @@ export function RishehApp({ data: rawData }: { data: AppData }) {
         inFlight.current.delete(artworkId);
       }
     },
-    [isFav, toast, refresh]
+    [data.user, isFav, toast, refresh, navigate]
   );
 
   const handleLogout = useCallback(async () => {
@@ -238,7 +256,7 @@ export function RishehApp({ data: rawData }: { data: AppData }) {
           />
         );
       case "verify":
-        return <VerifyView />;
+        return <VerifyView param={route.param} />;
       case "about":
         return <AboutView />;
       case "blog":
