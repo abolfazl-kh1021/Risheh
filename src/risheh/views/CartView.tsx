@@ -33,7 +33,6 @@ const SHIPPING_OPTIONS: Array<{
   icon: string;
 }> = [
   { id: "free", label: "ارسال رایگان بیمه‌شده ریشه", price: 0, desc: "بسته‌بندی ایمن و بیمه ۱۰۰٪ مرسوله — هدیه ریشه برای آثار فاخر", icon: "local_shipping" },
-  { id: "courier", label: "پیک اختصاصی و بیمه‌شده ریشه", price: 50000, desc: "تحویل درب واحد با کادر آموزش‌دیده حمل آثار فاخر", icon: "two_wheeler" },
   { id: "tipax", label: "ارسال سریع تیپاکس سراسری", price: 75000, desc: "بسته‌بندی ضربه‌گیر ۵ لایه و هاردباکس محافظ؛ ۲ تا ۳ روز کاری", icon: "schedule" },
 ];
 

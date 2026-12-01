@@ -18,7 +18,17 @@ type Shared = {
   route: { view: string; param?: string; query: URLSearchParams };
 };
 
-const HERO_COPY: Record<string, { kicker: string; tag: string; title: string; desc: string; stat1: string; stat2: string }> = {
+const HERO_COPY: Record<
+  string,
+  {
+    kicker: string;
+    tag: string;
+    title: string;
+    desc: string;
+    stat1: string;
+    stat2: string;
+  }
+> = {
   all: {
     kicker: "گنجینه هنر و صنایع دستی اصیل ایران",
     tag: "شناسنامه رسمی اصالت",
@@ -100,7 +110,14 @@ const SORTS: Array<{ id: string; label: string }> = [
   { id: "expensive", label: "گران‌ترین" },
 ];
 
-export function CategoriesView({ data, navigate, onAddToCart, onToggleFavorite, isFav, route }: Shared) {
+export function CategoriesView({
+  data,
+  navigate,
+  onAddToCart,
+  onToggleFavorite,
+  isFav,
+  route,
+}: Shared) {
   const param = route.param ?? "all";
   const q = route.query.get("q") ?? "";
   const [search, setSearch] = useState(q);
@@ -118,14 +135,20 @@ export function CategoriesView({ data, navigate, onAddToCart, onToggleFavorite, 
   const hero = HERO_COPY[param] ?? HERO_COPY.all;
 
   const results = useMemo(() => {
-    let list = data.artworks.filter((a) => param === "all" || a.categorySlug === param);
+    let list = data.artworks.filter(
+      (a) => param === "all" || a.categorySlug === param,
+    );
     if (debouncedSearch.trim()) {
       const needle = debouncedSearch.trim();
       list = list.filter(
-        (a) => a.title.includes(needle) || a.description.includes(needle) || a.seller.name.includes(needle)
+        (a) =>
+          a.title.includes(needle) ||
+          a.description.includes(needle) ||
+          a.seller.name.includes(needle),
       );
     }
-    if (onlyVerified) list = list.filter((a) => a.authenticity?.status === "VERIFIED");
+    if (onlyVerified)
+      list = list.filter((a) => a.authenticity?.status === "VERIFIED");
     switch (sort) {
       case "cheap":
         return [...list].sort((a, b) => a.price - b.price);
@@ -134,11 +157,16 @@ export function CategoriesView({ data, navigate, onAddToCart, onToggleFavorite, 
       case "popular":
         return [...list].sort((a, b) => b.ratingCount - a.ratingCount);
       default:
-        return [...list].sort((a, b) => Number(b.featured) - Number(a.featured));
+        return [...list].sort(
+          (a, b) => Number(b.featured) - Number(a.featured),
+        );
     }
   }, [data.artworks, param, debouncedSearch, sort, onlyVerified]);
 
-  const chips = [{ slug: "all", title: "تمام دسته‌بندی‌ها" }, ...data.categories.map((c) => ({ slug: c.slug, title: c.title }))];
+  const chips = [
+    { slug: "all", title: "تمام دسته‌بندی‌ها" },
+    ...data.categories.map((c) => ({ slug: c.slug, title: c.title })),
+  ];
 
   return (
     <div className="pb-space-xl">
@@ -156,7 +184,7 @@ export function CategoriesView({ data, navigate, onAddToCart, onToggleFavorite, 
                 "snap-start shrink-0 px-3.5 sm:px-4 py-2 rounded-full text-[13px] sm:text-sm font-semibold whitespace-nowrap transition-all border",
                 param === c.slug
                   ? "bg-primary-container text-on-primary border-primary-container shadow-sm"
-                  : "bg-surface-bright text-on-surface-variant hover:text-primary border-outline-variant/50"
+                  : "bg-surface-bright text-on-surface-variant hover:text-primary border-outline-variant/50",
               )}
             >
               {c.title}
@@ -186,27 +214,39 @@ export function CategoriesView({ data, navigate, onAddToCart, onToggleFavorite, 
               </p>
               <div className="flex items-center flex-wrap gap-x-5 gap-y-3 sm:gap-x-6 pt-2">
                 <div className="flex flex-col">
-                  <span className="text-headline-lg font-black text-primary">{faNum(results.length)}</span>
-                  <span className="text-xs text-on-surface-variant">{hero.stat1}</span>
+                  <span className="text-headline-lg font-black text-primary">
+                    {faNum(results.length)}
+                  </span>
+                  <span className="text-xs text-on-surface-variant">
+                    {hero.stat1}
+                  </span>
                 </div>
                 <div className="w-px h-10 bg-outline-variant" />
                 <div className="flex flex-col">
-                  <span className="text-headline-lg font-black text-primary">{faNum(data.categories.length)}</span>
-                  <span className="text-xs text-on-surface-variant">{hero.stat2}</span>
+                  <span className="text-headline-lg font-black text-primary">
+                    {faNum(data.categories.length)}
+                  </span>
+                  <span className="text-xs text-on-surface-variant">
+                    {hero.stat2}
+                  </span>
                 </div>
                 {cat?.tagline && (
                   <>
                     <div className="w-px h-10 bg-outline-variant" />
                     <div className="flex flex-col">
-                      <span className="text-sm font-bold text-on-tertiary-container">{cat.tagline}</span>
-                      <span className="text-xs text-on-surface-variant">زیرشاخه فعال</span>
+                      <span className="text-sm font-bold text-on-tertiary-container">
+                        {cat.tagline}
+                      </span>
+                      <span className="text-xs text-on-surface-variant">
+                        زیرشاخه فعال
+                      </span>
                     </div>
                   </>
                 )}
               </div>
             </div>
             <div className="w-full lg:w-80 xl:w-96 shrink-0 relative rounded-2xl overflow-hidden elevation-1 hidden md:block min-h-[200px] h-52 lg:h-auto">
-              { }
+              {}
               <img
                 src={cat?.image ?? data.categories[0]?.image ?? ""}
                 alt={hero.title}
@@ -238,18 +278,15 @@ export function CategoriesView({ data, navigate, onAddToCart, onToggleFavorite, 
               className="absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant"
             />
           </div>
-          <label className="flex items-center gap-2 text-[13px] sm:text-sm text-on-surface-variant cursor-pointer">
-            <input
-              type="checkbox"
-              checked={onlyVerified}
-              onChange={(e) => setOnlyVerified(e.target.checked)}
-              className="accent-[#186969] w-4 h-4"
-            />
-            فقط آثار دارای شناسنامه تاییدشده
-          </label>
           <div className="flex items-center gap-2 overflow-x-auto scrollbar-none -mx-1 px-1">
-            <MSymbol name="tune" size={20} className="text-on-surface-variant shrink-0" />
-            <span className="text-xs text-on-surface-variant whitespace-nowrap shrink-0">مرتب‌سازی:</span>
+            <MSymbol
+              name="tune"
+              size={20}
+              className="text-on-surface-variant shrink-0"
+            />
+            <span className="text-xs text-on-surface-variant whitespace-nowrap shrink-0">
+              مرتب‌سازی:
+            </span>
             {SORTS.map((s) => (
               <button
                 key={s.id}
@@ -258,7 +295,7 @@ export function CategoriesView({ data, navigate, onAddToCart, onToggleFavorite, 
                   "px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors",
                   sort === s.id
                     ? "bg-surface-bright text-primary shadow-sm border border-outline-variant/40"
-                    : "text-on-surface-variant hover:text-primary"
+                    : "text-on-surface-variant hover:text-primary",
                 )}
               >
                 {s.label}
@@ -282,23 +319,26 @@ export function CategoriesView({ data, navigate, onAddToCart, onToggleFavorite, 
               categories={data.categories}
             />
           ) : (
-          <div className="bg-surface-container-lowest rounded-2xl elevation-1 p-8 sm:p-12 text-center flex flex-col items-center gap-3">
-            <MSymbol name="search_off" size={44} className="text-outline" />
-            <p className="font-headline-md text-headline-md text-primary font-bold">اثری یافت نشد</p>
-            <p className="text-sm text-on-surface-variant">
-              عبارت جستجو یا فیلترها را تغییر دهید؛ یا دسته‌بندی دیگری را مرور کنید.
-            </p>
-            <button
-              onClick={() => {
-                setSearch("");
-                setOnlyVerified(false);
-                navigate("categories/all");
-              }}
-              className="mt-2 bg-primary text-on-primary rounded-xl px-5 py-2.5 text-sm font-bold hover:bg-primary-container transition"
-            >
-              حذف فیلترها
-            </button>
-          </div>
+            <div className="bg-surface-container-lowest rounded-2xl elevation-1 p-8 sm:p-12 text-center flex flex-col items-center gap-3">
+              <MSymbol name="search_off" size={44} className="text-outline" />
+              <p className="font-headline-md text-headline-md text-primary font-bold">
+                اثری یافت نشد
+              </p>
+              <p className="text-sm text-on-surface-variant">
+                عبارت جستجو یا فیلترها را تغییر دهید؛ یا دسته‌بندی دیگری را مرور
+                کنید.
+              </p>
+              <button
+                onClick={() => {
+                  setSearch("");
+                  setOnlyVerified(false);
+                  navigate("categories/all");
+                }}
+                className="mt-2 bg-primary text-on-primary rounded-xl px-5 py-2.5 text-sm font-bold hover:bg-primary-container transition"
+              >
+                حذف فیلترها
+              </button>
+            </div>
           )
         ) : (
           <div className="grid grid-cols-1 min-[560px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">

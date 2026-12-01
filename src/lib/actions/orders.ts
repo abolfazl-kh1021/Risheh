@@ -33,7 +33,6 @@ import type { ActionResult } from "@/lib/actions/auth";
 
 const SHIPPING_METHODS: Record<string, number> = {
   free: 0, // ارسال رایگان بیمه‌شده ریشه
-  courier: 50000, // پیک اختصاصی و بیمه‌شده ریشه
   tipax: 75000, // ارسال سریع تیپاکس سراسری
 };
 
