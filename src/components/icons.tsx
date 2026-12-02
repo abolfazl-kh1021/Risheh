@@ -26,6 +26,8 @@ const ICON_CODEPOINTS: Record<string, number> = {
   block: 0xF08C,
   brush: 0xE3AE,
   calendar_today: 0xE935,
+  event_available: 0xE614,
+  location_city: 0xE7F1,
   call: 0xF0D4,
   cancel: 0xE888,
   card_giftcard: 0xE8F6,

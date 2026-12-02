@@ -57,6 +57,14 @@ jobs:
 
       - name: Prisma — generate client & apply migrations
         run: |
+          # The repo ships the SQLite (sandbox) schema as prisma/schema.prisma.
+          # CI is the PostgreSQL edition — switch to the production schema
+          # first, otherwise `prisma migrate deploy` fails with P1012
+          # ("the URL must start with the protocol `file:`"), because the
+          # workflow's DATABASE_URL is postgresql:// while the schema
+          # provider would still be "sqlite".
+          # This mirrors docs/DEPLOY-POSTGRES-FA.md step 1.
+          cp prisma/schema.postgres.prisma prisma/schema.prisma
           bunx prisma generate
           bunx prisma migrate deploy
 

@@ -237,8 +237,12 @@ export function AdminView({ data, navigate, refresh }: Props) {
                     )}
                   </div>
                   <div className="flex items-baseline gap-1">
-                    <span className="text-headline-md font-black text-primary">{p.price === 0 ? "ویژه" : faPrice(p.price)}</span>
-                    <span className="text-[11px] text-outline">{p.price === 0 ? p.unit : `تومان / ${p.unit.replace("تومان /", "").trim()}`}</span>
+                    <span className="text-headline-md font-black text-primary">
+                      {p.price === 0 ? "رایگان" : faPrice(p.price)}
+                    </span>
+                    <span className="text-[11px] text-outline">
+                      {p.price === 0 ? "تومان" : `تومان / ${p.unit.replace("تومان /", "").trim()}`}
+                    </span>
                   </div>
                   <ul className="text-[11px] text-on-surface-variant flex flex-col gap-1">
                     {p.features.map((f) => (

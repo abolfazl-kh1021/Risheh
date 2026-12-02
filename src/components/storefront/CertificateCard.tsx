@@ -8,14 +8,18 @@
  *   body.printing-certificate CSS in globals.css).
  * - Every artwork carries its unique code + hologram code; the QR points to
  *   the on-site verify page so a forger cannot fake the destination.
- * - The card is previewed on the product page and downloadable as PDF from
- *   the verify page (browser print → PDF).
+ * - The card is previewed on the product page and downloadable as a REAL PDF
+ *   (canvas-rendered via certificatePdf.ts — feature 3) from the verify page
+ *   and the buyer's orders list.
+ * - Feature 5: when opened from a paid order, the card is auto-filled with
+ *   the buyer's data + card serial (no manual input anywhere).
  */
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { MSymbol } from "@/components/icons";
 import { faDate, faPrice } from "@/lib/fa";
 import { ArtworkQrSolid } from "@/components/storefront/ArtworkQrBadge";
+import { downloadCertificatePdf } from "@/components/storefront/certificatePdf";
 
 export type CertificateData = {
   code: string;
@@ -29,6 +33,10 @@ export type CertificateData = {
   yearMade?: string | null;
   price?: number | null;
   issuedAt?: string | null;
+  /** Feature 5 — auto-filled buyer/ownership info (present on paid orders). */
+  buyer?: { name: string; phone: string; city?: string | null } | null;
+  orderNumber?: string | null;
+  serialCode?: string | null;
 };
 
 export function CertificateCard({ d }: { d: CertificateData }) {
@@ -65,6 +73,25 @@ export function CertificateCard({ d }: { d: CertificateData }) {
           {typeof d.price === "number" && d.price > 0 && (
             <CertField icon="payments" label="ارزش‌گذاری رسمی (تومان)" value={faPrice(d.price)} />
           )}
+
+          {/* Feature 5 — auto-filled buyer & ownership band */}
+          {d.buyer && (
+            <div className="rounded-xl border-2 border-secondary/40 bg-secondary/5 p-3">
+              <p className="text-[11px] font-black text-secondary flex items-center gap-1.5 mb-2">
+                <MSymbol name="how_to_reg" size={15} />
+                مشخصات دارنده کارت (خریدار) — به‌صورت خودکار پس از خرید ثبت شد
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <CertField icon="person" label="نام دارنده کارت" value={d.buyer.name} />
+                <CertField icon="call" label="شماره تماس خریدار" value={d.buyer.phone} ltr />
+                <CertField icon="location_city" label="شهر تحویل" value={d.buyer.city ?? "—"} />
+                <CertField icon="receipt_long" label="شماره سفارش" value={d.orderNumber ?? "—"} ltr />
+                <CertField icon="workspace_premium" label="شماره سریال کارت اصالت" value={d.serialCode ?? "—"} ltr strong />
+                <CertField icon="event_available" label="تاریخ صدور کارت" value={d.issuedAt ? faDate(d.issuedAt) : "—"} />
+              </div>
+            </div>
+          )}
+
           <div className="mt-auto flex items-end justify-between gap-3 pt-2 border-t border-dashed border-outline-variant/50">
             <div className="text-[10px] text-on-surface-variant leading-relaxed">
               <p className="flex items-center gap-1 font-bold text-secondary">
@@ -95,7 +122,7 @@ export function CertificateCard({ d }: { d: CertificateData }) {
               </div>
             )}
           </div>
-          <ArtworkQrSolid code={d.code} size={96} />
+          <ArtworkQrSolid code={d.code} size={104} />
           <p className="text-[9px] text-outline text-center leading-snug">
             اسکن کنید تا صفحه اصالت همین اثر در سامانه ریشه باز شود
           </p>
@@ -116,7 +143,19 @@ export function CertificateCard({ d }: { d: CertificateData }) {
   );
 }
 
-function CertField({ icon, label, value, strong }: { icon: string; label: string; value: string; strong?: boolean }) {
+function CertField({
+  icon,
+  label,
+  value,
+  strong,
+  ltr,
+}: {
+  icon: string;
+  label: string;
+  value: string;
+  strong?: boolean;
+  ltr?: boolean;
+}) {
   return (
     <div className="bg-surface-container-low rounded-xl p-2.5 border border-outline-variant/30 min-w-0">
       <p className="text-[9px] text-outline flex items-center gap-1">
@@ -125,7 +164,7 @@ function CertField({ icon, label, value, strong }: { icon: string; label: string
       </p>
       <p
         className={`mt-0.5 truncate ${strong ? "font-black text-primary text-sm" : "font-bold text-on-surface text-xs"}`}
-        dir="auto"
+        dir={ltr ? "ltr" : "auto"}
         title={value}
       >
         {value}
@@ -135,8 +174,9 @@ function CertField({ icon, label, value, strong }: { icon: string; label: string
 }
 
 /**
- * Full-screen overlay with print/PDF action — used by the verify page.
- * Printing uses body.printing-certificate → only the card is printed.
+ * Full-screen overlay with download-PDF / print actions — used by the verify
+ * page and the orders list. «دانلود PDF» renders a REAL, always-populated
+ * PDF (certificatePdf.ts) instead of relying on the browser print pipeline.
  */
 export function CertificateOverlay({
   d,
@@ -145,6 +185,21 @@ export function CertificateOverlay({
   d: CertificateData;
   onClose: () => void;
 }) {
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  const downloadPdf = async () => {
+    setPdfBusy(true);
+    setPdfError(null);
+    try {
+      await downloadCertificatePdf(d);
+    } catch {
+      setPdfError("ساخت PDF ناموفق بود؛ لطفاً دوباره تلاش کنید یا از گزینه چاپ مرورگر استفاده کنید.");
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
   const print = () => {
     document.body.classList.add("printing-certificate");
     const cleanup = () => {
@@ -171,18 +226,29 @@ export function CertificateOverlay({
 
   return (
     <div className="fixed inset-0 z-[90] bg-[#071f1c]/95 backdrop-blur-md overflow-y-auto p-3 sm:p-6">
-      <div className="certificate-no-print max-w-4xl mx-auto flex items-center justify-between gap-2 mb-3">
+      <div className="certificate-no-print max-w-4xl mx-auto flex items-center justify-between gap-2 mb-3 flex-wrap">
         <div className="text-surface-bright">
           <p className="text-sm font-bold">کارت اصالت اثر {d.code}</p>
-          <p className="text-[11px] text-white/60">برای دریافت PDF، از دکمه چاپ گزینه «ذخیره به‌عنوان PDF» را انتخاب کنید.</p>
+          <p className="text-[11px] text-white/60">
+            فایل PDF با کیفیت چاپ (A4 افقی) مستقیم دانلود می‌شود — بدون نیاز به پرینت مرورگر.
+          </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <button
-            onClick={print}
-            className="bg-brand-gold hover:bg-brand-lightGold text-brand-darkTeal font-bold text-xs rounded-xl px-4 py-2.5 flex items-center gap-2 transition shadow"
+            onClick={downloadPdf}
+            disabled={pdfBusy}
+            className="bg-brand-gold hover:bg-brand-lightGold text-brand-darkTeal font-bold text-xs rounded-xl px-4 py-2.5 flex items-center gap-2 transition shadow disabled:opacity-60"
           >
             <MSymbol name="picture_as_pdf" size={16} />
-            چاپ / دریافت PDF
+            {pdfBusy ? "در حال ساخت PDF…" : "دانلود PDF کارت اصالت"}
+          </button>
+          <button
+            onClick={print}
+            className="bg-white/10 hover:bg-white/20 text-white font-bold text-xs rounded-xl px-3 py-2.5 flex items-center gap-2 transition"
+            title="چاپ از طریق مرورگر"
+          >
+            <MSymbol name="print" size={16} />
+            چاپ
           </button>
           <button
             onClick={onClose}
@@ -193,6 +259,11 @@ export function CertificateOverlay({
           </button>
         </div>
       </div>
+      {pdfError && (
+        <p className="certificate-no-print max-w-4xl mx-auto mb-2 text-[11px] rounded-lg bg-error-container/40 text-on-error-container px-3 py-2">
+          {pdfError}
+        </p>
+      )}
       <div className="certificate-print-area py-2">
         <CertificateCard d={d} />
       </div>

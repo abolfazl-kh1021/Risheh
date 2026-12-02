@@ -3,6 +3,33 @@
 New session? Read `CLAUDE.md` first, then `PROGRESS.md`, then this file, then inspect
 the code paths named below. Do not restart completed work.
 
+## 0. Session 2026-12-02 (v0.15.0) — start here
+
+Requirements 1-6 of the client (plan ladder / homepage Vitrine / certificate
+PDF / QR quality / auto-filled cards / gated free shipping) are implemented
+and browser-verified. Details in `CHANGELOG.md` §0.15.0.
+
+1. **Plans** — ladder is free(5 اثر/ماه) → bronze → silver → gold; the
+   «پیشکسوتان و گنجینه ملی» plan is gone. Admin plans section + new artisan
+   dashboard showcase. Production refresh: `node scripts/update-plans-production.mjs`
+   (idempotent; migrates `national` users to `gold`).
+2. **Vitrine** — homepage section (`HomeView`, id `vitrine`): gold-plan works
+   + ≥15%-discounted works; `SellerDTO.planId` added.
+3. **Certificate PDF** — `certificatePdf.ts` canvas→jsPDF (real file, never
+   blank). Overlay buttons: دانلود PDF (primary) + چاپ (secondary).
+4. **QR** — 2× supersampled canvases, EC Q (badge) / H (solid), quiet zone;
+   product badge 96px.
+5. **Auto cards** — `OwnershipCertificate` rows created in the payment tx;
+   orders list opens pre-filled overlay (buyer band); Postgres migration
+   `20261202090000_ownership_certificates` + `schema.postgres.prisma`.
+6. **Free shipping** — first paid order OR plan holder only; UI filter +
+   server re-validation in `createOrderAction`; `courier` ghost enum removed.
+
+Sandbox note: this preview ran SQLite (`db/custom.db`); restore the Neon
+datasource from `prisma/schema.postgres.prisma` for production deploys.
+
+---
+
 ## 0. Session 2026-11-29 (v0.14.0) — start here
 
 What was delivered this session (details in `docs/FEATURES-2026-11-29.md` +

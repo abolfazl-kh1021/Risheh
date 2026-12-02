@@ -3,16 +3,14 @@ generator client {
 }
 
 datasource db {
-  // PostgreSQL (Neon) — since the Vercel deployment.
-  //
-  //   DATABASE_URL            → pooled connection (Neon `-pooler` endpoint, PgBouncer)
-  //                             used by Prisma Client at runtime.
-  //   DIRECT_DATABASE_URL     → direct (non-pooled) connection, used by the Prisma
-  //                             CLI for migrations (`migrate dev/deploy`, `db push`).
-  //                             DDL must never go through PgBouncer's transaction pool.
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_DATABASE_URL")
+  // ⚙️ Sandbox/preview build uses SQLite for zero-setup local run.
+  // For the production PostgreSQL (Neon) deployment use the original
+  // datasource block (kept verbatim in prisma/schema.postgres.prisma):
+  //   provider  = "postgresql"
+  //   url       = env("DATABASE_URL")
+  //   directUrl = env("DIRECT_DATABASE_URL")
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
 }
 
 // ============ Users & Auth ============
@@ -112,6 +110,7 @@ model Artwork {
   reviews         Review[]
   labRequests     LabRequest[]
   discountLinks   DiscountArtwork[]
+  certificates    OwnershipCertificate[]
 
   @@index([sellerId])
   @@index([categoryId])
@@ -259,6 +258,7 @@ model Order {
   payments     PaymentAttempt[]
   tracking     TrackingEvent[]
   discountCode DiscountCode? @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
+  certificates OwnershipCertificate[]
 
   @@index([buyerId])
   @@map("orders")
@@ -296,6 +296,29 @@ model PaymentAttempt {
 
   @@index([orderId])
   @@map("payment_attempts")
+}
+
+/// Automatically-issued ownership/authenticity card per purchased artwork.
+/// Created by the server the moment a payment succeeds (feature 5) and
+/// pre-filled with the buyer's data + the exact artwork so the downloadable
+/// PDF certificate is personalized without any manual input.
+model OwnershipCertificate {
+  id           String   @id @default(cuid())
+  serialCode   String   @unique // e.g. RSH-CERT-8F3A21
+  orderId      String
+  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  artworkId    String
+  artwork      Artwork  @relation(fields: [artworkId], references: [id])
+  buyerId      String?
+  buyerName    String
+  buyerPhone   String
+  buyerCity    String?
+  hologramCode String?
+  issuedAt     DateTime @default(now())
+
+  @@unique([orderId, artworkId])
+  @@index([artworkId])
+  @@map("ownership_certificates")
 }
 
 model TrackingEvent {

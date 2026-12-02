@@ -100,6 +100,34 @@ export function HomeView({ data, navigate, onAddToCart, onToggleFavorite }: Prop
 
   const featured = FEATURED.map((f) => bySlug(f.slug)).filter(Boolean) as ArtworkDTO[];
 
+  // ===== Feature 2 — «ویترین ریشه» =====
+  // Two groups share the showcase:
+  //  1) Artworks of workshops holding the GOLD plan (پلن طلایی سالانه) —
+  //     their plan entitles them to the front-page vitrine.
+  //  2) Heavily discounted artworks (any occasion campaign — نوروز، یلدا…).
+  const goldArtworks = data.artworks.filter(
+    (a) => a.status === "PUBLISHED" && a.seller.planId === "gold"
+  );
+  const discountEntries = data.artworks
+    .filter((a) => a.status === "PUBLISHED" && a.compareAtPrice && a.compareAtPrice > a.price)
+    .map((a) => ({
+      artwork: a,
+      pct: Math.round(((a.compareAtPrice! - a.price) / a.compareAtPrice!) * 100),
+    }))
+    .filter((e) => e.pct >= 15) // «تخفیف زیاد» only
+    .sort((x, y) => y.pct - x.pct);
+
+  const vitrine: Array<{ artwork: ArtworkDTO; pct: number | null; gold: boolean }> = [];
+  for (const a of goldArtworks.slice(0, 8)) vitrine.push({ artwork: a, pct: null, gold: true });
+  for (const e of discountEntries) {
+    if (vitrine.length >= 12) break;
+    if (!vitrine.some((v) => v.artwork.id === e.artwork.id)) {
+      vitrine.push({ artwork: e.artwork, pct: e.pct, gold: e.artwork.seller.planId === "gold" });
+    }
+  }
+  // Discounted-first ordering: strongest offers lead the vitrine.
+  vitrine.sort((x, y) => (y.pct ?? 0) - (x.pct ?? 0));
+
   return (
     <div className="persian-pattern-bg min-h-[60vh]">
       {/* ============ Hero carousel (one slide per site section) ============ */}
@@ -211,6 +239,112 @@ export function HomeView({ data, navigate, onAddToCart, onToggleFavorite }: Prop
           ))}
         </div>
       </section>
+
+      {/* ============ Vitrine (feature 2): gold-plan works + big occasion discounts ============ */}
+      {vitrine.length > 0 && (
+        <section id="vitrine" className="w-full px-3 md:px-8 py-6">
+          <div className="max-w-7xl mx-auto">
+            <div
+              className="relative rounded-3xl border border-[#D5C1A2] bg-gradient-to-l from-[#FDF7EA] via-[#FBF2DC] to-[#FDF7EA] p-4 md:p-6 overflow-hidden"
+              style={{ boxShadow: "0 6px 24px rgba(14,59,54,0.08)" }}
+            >
+              <div className="flex items-center justify-between flex-wrap gap-2 mb-5">
+                <div className="text-right">
+                  <div className="flex items-center gap-2">
+                    <span className="w-9 h-9 rounded-xl bg-[#0E3B36] text-[#D9B36A] flex items-center justify-center shrink-0">
+                      <MSymbol name="workspace_premium" size={20} />
+                    </span>
+                    <h2 className="text-2xl md:text-3xl font-extrabold text-brand-darkText">ویترین ریشه</h2>
+                  </div>
+                  <p className="text-xs md:text-sm text-brand-muted mt-2 leading-relaxed">
+                    آثار استادکاران دارای پلن طلایی، همراه با پیشنهادهای ویژه با بیشترین تخفیف مناسبتی
+                  </p>
+                </div>
+                <button
+                  onClick={() => navigate("categories/all")}
+                  className="inline-flex items-center gap-1.5 text-xs md:text-sm font-bold text-brand-darkText hover:text-brand-gold border border-[#D5C1A2] bg-white/70 px-4 py-2 rounded-full transition craft-shadow"
+                >
+                  مشاهده همه آثار
+                  <MSymbol name="chevron_left" size={16} />
+                </button>
+              </div>
+
+              <div className="flex md:grid md:grid-cols-3 lg:grid-cols-4 gap-4 overflow-x-auto md:overflow-visible snap-x snap-mandatory scrollbar-none -mx-1 px-1 md:mx-0 md:px-0 pb-2 md:pb-0">
+                {vitrine.map(({ artwork: a, pct, gold }) => (
+                  <div
+                    key={`vitrine-${a.id}`}
+                    className="group relative bg-white border-2 border-[#D9B36A]/60 rounded-2xl overflow-hidden craft-shadow flex flex-col snap-start shrink-0 w-[240px] md:w-auto hover:border-[#D9B36A] transition-colors"
+                  >
+                    <div className="relative">
+                      <button
+                        onClick={() => navigate(`product/${a.id}`)}
+                        className="block w-full aspect-[4/3] overflow-hidden"
+                        aria-label={a.title}
+                      >
+                        <img
+                          alt={a.title}
+                          src={a.images[0]}
+                          loading="lazy"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                      </button>
+                      {/* badges */}
+                      <div className="absolute top-2.5 right-2.5 flex flex-col gap-1.5 items-start">
+                        {pct !== null && (
+                          <span className="bg-[#8B1E1E] text-white text-[11px] font-black rounded-full px-2.5 py-1 shadow">
+                            {faNum(pct)}٪ تخفیف ویژه
+                          </span>
+                        )}
+                        {gold && (
+                          <span className="bg-[#0E3B36] text-[#D9B36A] text-[10px] font-black rounded-full px-2.5 py-1 shadow flex items-center gap-1">
+                            <MSymbol name="workspace_premium" size={12} />
+                            استادکار پلن طلایی
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => onToggleFavorite(a.id)}
+                        aria-label="افزودن به علاقه‌مندی‌ها"
+                        className="absolute top-2.5 left-2.5 w-8 h-8 rounded-full bg-white/90 hover:bg-white text-gray-400 hover:text-red-500 flex items-center justify-center shadow-md backdrop-blur-sm transition"
+                      >
+                        <MSymbol name="favorite_border" size={16} />
+                      </button>
+                    </div>
+                    <div className="p-3 flex flex-col gap-1.5 flex-1">
+                      <p className="text-[11px] text-brand-muted flex items-center gap-1">
+                        <MSymbol name="palette" size={12} />
+                        {a.seller.shopTitle || a.seller.name}
+                      </p>
+                      <button
+                        onClick={() => navigate(`product/${a.id}`)}
+                        className="text-right text-sm font-bold text-brand-darkText leading-snug hover:text-brand-teal transition-colors line-clamp-1"
+                      >
+                        {a.title}
+                      </button>
+                      <div className="flex items-center justify-between mt-auto pt-1.5 border-t border-[#EADFC8]">
+                        <div className="flex items-baseline gap-1.5">
+                          {pct !== null && (
+                            <span className="text-[11px] text-gray-400 line-through">{faPrice(a.compareAtPrice!)}</span>
+                          )}
+                          <span className="text-base font-black text-brand-darkText">{faPrice(a.price)}</span>
+                          <span className="text-[11px] text-brand-muted">تومان</span>
+                        </div>
+                        <button
+                          onClick={() => onAddToCart(a.id)}
+                          aria-label={`افزودن ${a.title} به سبد خرید`}
+                          className="w-8 h-8 rounded-full bg-brand-teal hover:bg-brand-darkTeal text-white flex items-center justify-center transition shadow"
+                        >
+                          <MSymbol name="shopping_cart" size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* ============ App install (QR + features + one-tap install) ============ */}
       <AppInstallSection />

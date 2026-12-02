@@ -5,9 +5,15 @@
  *
  * The QR encodes the in-site verification deep link (`/#/verify/<کد اثر>`) so
  * anyone can scan the printed/photo'd artwork and land directly on the Risheh
- * verification page for that exact product. It is intentionally low-opacity
- * («کمرنگ») so the artwork stays the hero; the chip background keeps it
- * scannable in real photos.
+ * verification page for that exact product.
+ *
+ * Feature 4 (scan quality):
+ *  - Canvas is rendered at 2× its display size (crisp downscaling, no blur).
+ *  - Error correction raised to «Q» (~25% recoverable damage) so a partially
+ *    obscured/washed-out watermark still scans.
+ *  - A proper quiet zone (marginSize) and a brighter chip behind the modules
+ *    keep contrast high; opacity lifted from 0.45 → 0.62 for out-of-the-box
+ *    scannability without zooming, while the artwork stays the hero.
  */
 
 import { useCallback, useSyncExternalStore } from "react";
@@ -35,7 +41,7 @@ export function verifyUrlFor(code: string): string {
 
 export function ArtworkQrBadge({
   code,
-  size = 84,
+  size = 104,
   className,
 }: {
   code: string;
@@ -49,26 +55,40 @@ export function ArtworkQrBadge({
       title={`اسکن QR برای استعلام اصالت اثر ${code}`}
       className={`absolute z-10 pointer-events-none select-none ${className ?? ""}`}
     >
-      <div className="bg-white/60 backdrop-blur-[0.5px] rounded-lg p-1 shadow-sm border border-white/70 opacity-45">
+      <div className="bg-white/75 backdrop-blur-[0.5px] rounded-lg p-1.5 shadow-md border border-white/90 opacity-70">
+        {/* Rendered at 2× display size for a sharp, zoom-free scan. */}
         <QRCodeCanvas
           value={url}
-          size={size}
-          level="M"
-          bgColor="rgba(255,255,255,0)"
+          size={size * 2}
+          level="Q"
+          bgColor="rgba(255,255,255,1)"
           fgColor="#0e3b36"
-          marginSize={0}
+          marginSize={2}
+          style={{ width: size, height: size, display: "block" }}
         />
       </div>
     </div>
   );
 }
 
-/** Fully-visible QR used on the certificate card and verify page. */
-export function ArtworkQrSolid({ code, size = 108 }: { code: string; size?: number }) {
+/**
+ * Fully-visible QR used on the certificate card, verify page and the PDF.
+ * High error correction («H») + generous quiet zone + 2× supersampled canvas
+ * so it scans straight off the printed card / screen without any zoom.
+ */
+export function ArtworkQrSolid({ code, size = 128 }: { code: string; size?: number }) {
   const url = useVerifyUrl(code);
   return (
-    <div className="bg-white rounded-xl p-2 border-2 border-brand-gold/60 shadow-sm">
-      <QRCodeCanvas value={url} size={size} level="M" bgColor="#ffffff" fgColor="#0e3b36" marginSize={0} />
+    <div className="bg-white rounded-xl p-2.5 border-2 border-brand-gold/60 shadow-sm">
+      <QRCodeCanvas
+        value={url}
+        size={size * 2}
+        level="H"
+        bgColor="#ffffff"
+        fgColor="#0e3b36"
+        marginSize={2}
+        style={{ width: size, height: size, display: "block" }}
+      />
     </div>
   );
 }

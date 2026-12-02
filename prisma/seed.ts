@@ -38,6 +38,7 @@ async function main() {
   await db.verificationEvent.deleteMany();
   await db.trackingEvent.deleteMany();
   await db.paymentAttempt.deleteMany();
+  await db.ownershipCertificate.deleteMany();
   await db.orderItem.deleteMany();
   await db.order.deleteMany();
   await db.cartItem.deleteMany();
@@ -210,6 +211,10 @@ async function main() {
         status = c.slug === "wicker" ? "PENDING" : c.slug === "pottery" ? "DRAFT" : "PUBLISHED";
       }
       const price = Number(String(it.priceNum || it.price).replace(/,/g, "")) || 1000000;
+      // Occasion discounts (feature 2 — homepage Vitrine): every 3rd published
+      // artwork of the sampled sellers gets a «compareAt» price so the store
+      // shows real occasion discounts (یلدا / نوروز / هفته میراث).
+      const occasionOff = !isArtisanOwned && j % 3 === 1 ? [0.12, 0.2, 0.3, 0.25, 0.35][j % 5] : 0;
       await db.artwork.create({
         data: {
           code: `RSH-${10000 + i * 100 + j}`,
@@ -219,6 +224,7 @@ async function main() {
           categoryId: created.id,
           description: it.desc || "",
           price,
+          compareAtPrice: occasionOff ? Math.round(price / (1 - occasionOff) / 10000) * 10000 : null,
           images: JSON.stringify([img(it.img)]),
           materials: it.tag || it.cheleh || null,
           dimensions: it.dim || it.specs || null,
@@ -480,7 +486,25 @@ async function main() {
   }
 
   // ---------------- Subscription plans (admin model) ----------------
+  // Ladder: Free (5 artworks/month) → Bronze → Silver → Gold.
+  // The former «پیشکسوتان و گنجینه ملی» plan has been removed by product decision.
   const plans = [
+    {
+      id: "free",
+      title: "پلن رایگان",
+      tag: "شروع بدون هزینه",
+      price: 0,
+      unit: "تومان / همیشه",
+      artworks: "۵ اثر در هر ماه",
+      support: "پشتیبانی تیکتی ۷۲ ساعته",
+      discount: "بدون تخفیف",
+      features: [
+        "بارگذاری تا ۵ اثر در هر ماه",
+        "شناسنامه اصالت دیجیتال برای آثار منتشرشده",
+        "غرفه عمومی در گنجینه ریشه",
+        "پشتیبانی تیکتی استاندارد",
+      ],
+    },
     {
       id: "bronze",
       title: "پلن برنزی (۳ ماهه)",
@@ -490,7 +514,12 @@ async function main() {
       artworks: "۱۰ اثر نفیس",
       support: "پشتیبانی تیکتی ۴۸ ساعته",
       discount: "بدون تخفیف",
-      features: ["بارگذاری تا ۱۰ اثر در غرفه", "شناسه تایید هویت و اصالت مقدماتی", "پشتیبانی تیکتی استاندارد"],
+      features: [
+        "بارگذاری تا ۱۰ اثر در غرفه",
+        "شناسه تایید هویت و اصالت مقدماتی",
+        "پشتیبانی تیکتی استاندارد",
+        "شرکت در کمپین‌های مناسبتی ریشه",
+      ],
     },
     {
       id: "silver",
@@ -501,7 +530,12 @@ async function main() {
       artworks: "۳۰ اثر برگزیده",
       support: "پاسخ‌گویی زیر ۱۲ ساعت",
       discount: "۱۰٪ تخفیف دوره‌ای",
-      features: ["بارگذاری تا ۳۰ اثر برگزیده", "نشان نقره‌ای کارگاه تاییدشده میراث", "اولویت متوسط در فهرست جستجو"],
+      features: [
+        "بارگذاری تا ۳۰ اثر برگزیده",
+        "نشان نقره‌ای کارگاه تاییدشده میراث",
+        "اولویت متوسط در فهرست جستجو",
+        "دسترسی به کدهای تخفیف ویژه استادکاران",
+      ],
     },
     {
       id: "gold",
@@ -512,19 +546,15 @@ async function main() {
       artworks: "نامحدود",
       support: "پشتیبانی VIP و ارزیاب اختصاصی",
       discount: "۲۰٪ تخفیف سالانه",
-      features: ["بارگذاری نامحدود آثار هنری", "صفحه اختصاصی کاتالوگ با دامنه", "معرفی در صفحه نخست و ویترین ریشه", "اولویت نخست پیشنهاد به خریداران"],
+      features: [
+        "بارگذاری نامحدود آثار هنری",
+        "نمایش آثار در ویترین اختصاصی صفحه نخست ریشه",
+        "صفحه اختصاصی کاتالوگ با دامنه",
+        "معرفی در صفحه نخست و ویترین ریشه",
+        "اولویت نخست پیشنهاد به خریداران",
+        "پشتیبانی VIP و ارزیاب اختصاصی",
+      ],
       highlight: true,
-    },
-    {
-      id: "national",
-      title: "پلن پیشکسوتان و گنجینه ملی",
-      tag: "ویژه چهره‌های ماندگار",
-      price: 0,
-      unit: "همراهی ویژه",
-      artworks: "نامحدود",
-      support: "ارزیاب اختصاصی و بیمه آثار",
-      discount: "مزایای ویژه ملی",
-      features: ["ویترین ملی پیشکسوتان", "مستندسازی اختصاصی کارگاه", "بیمه حمل و نمایش آثار موزه‌ای"],
     },
   ];
   for (const p of plans) {
@@ -694,6 +724,30 @@ async function main() {
   await db.trackingEvent.create({
     data: { orderId: order.id, status: "PAID", detail: "پرداخت تایید شد؛ سفارش در صف آماده‌سازی کارگاه قرار گرفت.", actor: "سامانه" },
   });
+
+  // ---------------- Auto-issued ownership certificates (feature 5) ----------------
+  // Same rows the payment-success flow creates at runtime — seeded here so the
+  // demo buyer already owns downloadable, buyer-prefilled authenticity cards.
+  const holoByArtworkId = new Map(
+    (await db.authenticityRecord.findMany({
+      where: { artworkId: { in: cartArtworks.map((c) => c.aw.id) } },
+      select: { artworkId: true, hologramCode: true },
+    })).map((r) => [r.artworkId, r.hologramCode])
+  );
+  for (const [idx, c] of cartArtworks.entries()) {
+    await db.ownershipCertificate.create({
+      data: {
+        serialCode: `RSH-CERT-1001-${String(idx + 1).padStart(2, "0")}`,
+        orderId: order.id,
+        artworkId: c.aw.id,
+        buyerId: buyer.id,
+        buyerName: "آرش کامانی",
+        buyerPhone: "09121234567",
+        buyerCity: "تهران",
+        hologramCode: holoByArtworkId.get(c.aw.id) ?? null,
+      },
+    });
+  }
 
   // ---------------- Cart items for buyer (as in cart-checkout source) ----------------
   await db.cartItem.create({

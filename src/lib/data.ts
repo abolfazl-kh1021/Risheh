@@ -63,6 +63,7 @@ export function mapArtwork(a: ArtworkWithRelations): ArtworkDTO {
       bio: a.seller.bio,
       avatar: a.seller.avatar,
       verified: a.seller.verified,
+      planId: a.seller.planId,
     },
     categoryId: a.categoryId,
     categorySlug: a.category.slug,
@@ -112,7 +113,12 @@ export function mapNotification(n: {
 }
 
 export function mapOrder(o: Prisma.OrderGetPayload<{
-  include: { items: { include: { artwork: { select: { code: true } } } }; tracking: true; payments: true };
+  include: {
+    items: { include: { artwork: { select: { code: true } } } };
+    tracking: true;
+    payments: true;
+    certificates: true;
+  };
 }>): OrderDTO {
   return {
     id: o.id,
@@ -146,6 +152,16 @@ export function mapOrder(o: Prisma.OrderGetPayload<{
       detail: t.detail,
       actor: t.actor,
       createdAt: t.createdAt.toISOString(),
+    })),
+    certificates: o.certificates.map((c) => ({
+      id: c.id,
+      serialCode: c.serialCode,
+      artworkId: c.artworkId,
+      buyerName: c.buyerName,
+      buyerPhone: c.buyerPhone,
+      buyerCity: c.buyerCity,
+      hologramCode: c.hologramCode,
+      issuedAt: c.issuedAt.toISOString(),
     })),
     payments: o.payments.map((p) => ({
       id: p.id,
@@ -285,22 +301,34 @@ export async function loadAppData(): Promise<AppData> {
   data.discounts = await loadStorefrontDiscounts(user?.id ?? null);
 
   if (user) {
-    // Buyer orders + favorites in parallel (no waterfall)
-    const [orders, favs] = await Promise.all([
+    // Buyer orders + favorites + free-shipping eligibility in parallel
+    const [orders, favs, paidOrderCount] = await Promise.all([
       db.order.findMany({
         where: { buyerId: user.id },
-        include: { items: { include: { artwork: { select: { code: true } } } }, tracking: true, payments: true },
+        include: {
+          items: { include: { artwork: { select: { code: true } } } },
+          tracking: true,
+          payments: true,
+          certificates: true,
+        },
         orderBy: { createdAt: "desc" },
       }),
       db.favorite.findMany({ where: { userId: user.id }, select: { artworkId: true } }),
+      // Feature 6: «ارسال رایگان بیمه‌شده ریشه» is for the FIRST purchase or plan holders.
+      db.order.count({
+        where: { buyerId: user.id, status: { in: ["PAID", "PREPARING", "SHIPPED", "DELIVERED"] } },
+      }),
     ]);
     data.myOrders = orders.map(mapOrder);
     data.favorites = favs.map((f) => f.artworkId);
+    data.shippingFreeEligible = paidOrderCount === 0 || !!user.planId;
+  } else {
+    data.shippingFreeEligible = false;
   }
 
   if (user && user.role === "ARTISAN") {
     // All seller-scope reads run concurrently (previously 6 sequential awaits).
-    const [mine, sellerOrders, ledger, settlements, labs, planRow, sellerNotifs] = await Promise.all([
+    const [mine, sellerOrders, ledger, settlements, labs, planRow, plansAll, sellerNotifs] = await Promise.all([
       db.artwork.findMany({
         where: { sellerId: user.id },
         include: {
@@ -313,7 +341,12 @@ export async function loadAppData(): Promise<AppData> {
       }),
       db.order.findMany({
         where: { items: { some: { sellerId: user.id } }, status: { in: ["PAID", "PREPARING", "SHIPPED", "DELIVERED"] } },
-        include: { items: { include: { artwork: { select: { code: true } } } }, tracking: true, payments: true },
+        include: {
+          items: { include: { artwork: { select: { code: true } } } },
+          tracking: true,
+          payments: true,
+          certificates: true,
+        },
         orderBy: { createdAt: "desc" },
       }),
       db.ledgerEntry.findMany({ where: { sellerId: user.id }, orderBy: { createdAt: "desc" }, take: 50 }),
@@ -326,6 +359,7 @@ export async function loadAppData(): Promise<AppData> {
       user.planId
         ? db.subscriptionPlan.findUnique({ where: { id: user.planId } })
         : Promise.resolve(null),
+      db.subscriptionPlan.findMany({ orderBy: { price: "asc" } }),
       db.notification.findMany({
         where: { audience: "SELLER", sellerId: user.id },
         orderBy: { createdAt: "desc" },
@@ -367,6 +401,8 @@ export async function loadAppData(): Promise<AppData> {
     }));
 
     data.plan = planRow ? mapPlan(planRow) : null;
+    // Feature 1: full plan ladder (free → gold) for the artisan dashboard showcase.
+    data.plans = plansAll.map(mapPlan);
   }
 
   if (user && user.role === "ADMIN") {
@@ -391,7 +427,12 @@ export async function loadAppData(): Promise<AppData> {
         // Admin also operates the shop-side order pipeline (M7): all active orders.
         db.order.findMany({
           where: { status: { in: ["PAID", "PREPARING", "SHIPPED", "DELIVERED"] } },
-          include: { items: { include: { artwork: { select: { code: true } } } }, tracking: true, payments: true },
+          include: {
+            items: { include: { artwork: { select: { code: true } } } },
+            tracking: true,
+            payments: true,
+            certificates: true,
+          },
           orderBy: { createdAt: "desc" },
         }),
         db.notification.findMany({

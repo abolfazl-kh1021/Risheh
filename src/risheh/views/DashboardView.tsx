@@ -150,6 +150,80 @@ function ArtisanDashboard({ data, navigate, refresh }: Props) {
         <QuickLink icon="science" title="آزمایشگاه اصالت" desc="اعزام نمونه و رزرو آتلیه عکاسی" onClick={() => navigate("lab")} />
       </div>
 
+      {/* Plans ladder — free → gold (feature 1) */}
+      {data.plans && data.plans.length > 0 && (
+        <section className="mt-space-lg">
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+            <h2 className="font-headline-md text-primary font-bold flex items-center gap-2">
+              <MSymbol name="card_membership" className="text-secondary" />
+              پلن‌های عضویت کارگاه — از رایگان تا طلایی
+            </h2>
+            {data.plan && (
+              <span className="text-[11px] font-bold bg-secondary/10 text-secondary rounded-full px-3 py-1.5 flex items-center gap-1.5">
+                <MSymbol name="verified" size={13} />
+                پلن فعال شما: {data.plan.title}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            {data.plans.map((p) => {
+              const isCurrent = data.plan?.id === p.id;
+              return (
+                <div
+                  key={p.id}
+                  className={cn(
+                    "bg-surface-container-lowest rounded-2xl p-4 flex flex-col gap-2 border-2 transition",
+                    p.highlight ? "border-tertiary-fixed-dim elevation-2" : "border-transparent elevation-1"
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-bold text-primary">{p.title}</h3>
+                    {p.tag && (
+                      <span className="text-[9px] font-bold bg-tertiary-fixed/60 text-on-tertiary-fixed-variant rounded-full px-2 py-0.5 whitespace-nowrap">
+                        {p.tag}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-headline-sm font-black text-primary">
+                      {p.price === 0 ? "رایگان" : faPrice(p.price)}
+                    </span>
+                    <span className="text-[10px] text-outline">
+                      {p.price === 0 ? "تومان" : `تومان / ${p.unit.replace("تومان /", "").trim()}`}
+                    </span>
+                  </div>
+                  <ul className="text-[11px] text-on-surface-variant flex flex-col gap-1">
+                    {p.features.slice(0, 4).map((f) => (
+                      <li key={f} className="flex items-start gap-1.5">
+                        <MSymbol name="check_circle" size={13} className="text-secondary shrink-0 mt-0.5" />
+                        {f}
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-auto pt-2 border-t border-outline-variant/30 text-[10px] text-outline flex justify-between">
+                    <span>{p.artworks}</span>
+                    <span>{p.support}</span>
+                  </div>
+                  {isCurrent ? (
+                    <span className="text-center text-[11px] font-black text-secondary bg-secondary/10 rounded-xl py-2">
+                      پلن فعال کارگاه شما
+                    </span>
+                  ) : (
+                    <span className="text-center text-[11px] font-bold text-on-surface-variant bg-surface-container rounded-xl py-2">
+                      برای ارتقا با پشتیبانی ریشه در تماس باشید
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <p className="text-[10px] text-outline mt-2 flex items-center gap-1">
+            <MSymbol name="info" size={12} />
+            پلن رایگان شامل بارگذاری ۵ اثر در هر ماه است؛ ارتقای پلن پس از بررسی و تایید مدیریت ریشه فعال می‌شود.
+          </p>
+        </section>
+      )}
+
       {/* Recent orders */}
       <section className="mt-space-lg bg-surface-container-lowest rounded-2xl elevation-1 p-4">
         <div className="flex items-center justify-between mb-3 flex-wrap gap-2">

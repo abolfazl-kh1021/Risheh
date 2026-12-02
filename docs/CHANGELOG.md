@@ -2,6 +2,78 @@
 
 All notable changes. Dates are build-session-relative (single working session).
 
+## [0.15.1] — CI fix: Postgres schema swap before migrate deploy / docker build (2026-12-03)
+
+- **fix(ci): P1012 "the URL must start with the protocol `file:`".** The repo
+  ships the SQLite (sandbox) schema as `prisma/schema.prisma`, but the GitHub
+  Actions "Lint & build" job connects with a `postgresql://` `DATABASE_URL` —
+  `prisma generate` succeeded (it needs no URL) while `prisma migrate deploy`
+  failed schema validation. The Prisma step now first switches to the
+  production schema (`cp prisma/schema.postgres.prisma prisma/schema.prisma`,
+  exactly the documented deploy procedure in `docs/DEPLOY-POSTGRES-FA.md`)
+  before `prisma generate` + `prisma migrate deploy`. Same guard added to the
+  Dockerfile builder stage, so the GHCR image also carries a postgres client
+  (its entrypoint runs `migrate deploy` at boot). Local/sandbox runs are
+  unaffected (they keep the SQLite schema + `file:` URL).
+  Verified: `prisma validate --schema prisma/schema.postgres.prisma` passes
+  with a postgres URL; the sqlite schema + postgres URL reproduces P1012.
+
+## [0.15.0] — Plan ladder rework, homepage Vitrine, real certificate PDF, high-quality QR, auto-issued ownership cards, gated free shipping (2026-12-02)
+
+### Added
+- **feat(plans): free → gold ladder (requirement 1).** The subscription
+  ladder is now `free (۰ تومان — ۵ اثر در هر ماه) → bronze (۱٬۵۰۰٬۰۰۰ / ۳ ماه)
+  → silver (۲٬۷۰۰٬۰۰۰ / ۶ ماه) → gold (۴٬۸۰۰٬۰۰۰ / سالانه, نامحدود + ویترین)`.
+  The «پلن پیشکسوتان و گنجینه ملی» plan is removed (seed + admin UI); admins
+  see «رایگان» for zero-price plans. The artisan dashboard gained a full
+  plans showcase (`data.plans`, loaded for ARTISAN sessions) with the current
+  plan highlighted. Production DBs: `scripts/update-plans-production.mjs`
+  (idempotent upsert + migrates `national` users to `gold`).
+- **feat(home): «ویترین ریشه» (requirement 2).** New homepage section between
+  featured products and app-install. Shows (a) published artworks of
+  `planId === "gold"` workshops (SellerDTO now carries `planId`) and
+  (b) artworks discounted ≥ 15% from `compareAtPrice` (any occasion), sorted
+  strongest-discount-first, capped at 12. Cards carry a gold «استادکار پلن
+  طلایی» badge and a «N٪ تخفیف ویژه» badge with strikethrough original price.
+- **feat(certificate): real downloadable PDF (requirement 3).** The old
+  print-to-PDF flow could yield an empty page (white-on-white text, dropped
+  backgrounds, `position:fixed` clipping — browser-dependent). New
+  `components/storefront/certificatePdf.ts` renders the certificate onto an
+  offscreen canvas at A4-landscape print resolution (2339×1654, Vazirmatn
+  webfont, native RTL shaping, artwork image + high-EC QR from the `qrcode`
+  package) and embeds it full-bleed into a real PDF via jsPDF. The overlay's
+  primary button is now «دانلود PDF کارت اصالت» (print kept as a secondary
+  option). Verified: the generated PDF contains every field and its QR scans
+  to the on-site verify URL.
+- **feat(qr): scan quality (requirement 4).** `ArtworkQrBadge` renders at 2×
+  display size (crisp downscale), EC level Q, quiet-zone margin, brighter
+  chip (opacity 0.45 → 0.70, white bg 75%), product-page badge 72 → 96px.
+  `ArtworkQrSolid` (certificate/verify) is EC level H, 2× supersampled.
+  zbar-decodes at every supported display size without zooming.
+- **feat(certificate): auto-issued ownership cards (requirement 5).** New
+  `OwnershipCertificate` model (unique per order+artwork). `verifyDemoPaymentAction`
+  creates one row per purchased item inside the payment transaction with
+  buyer name/phone/city + order number + deterministic serial
+  `RSH-CERT-<order>-NN` + artwork hologram. The buyer's orders list opens the
+  certificate overlay pre-filled (buyer band added to `CertificateCard`);
+  no manual input anywhere. Migration for Postgres:
+  `prisma/migrations/20261202090000_ownership_certificates`.
+- **feat(shipping): gated free insured shipping (requirement 6).**
+  «ارسال رایگان بیمه‌شده ریشه» is now only for the buyer's FIRST successful
+  purchase or plan holders. `data.shippingFreeEligible` (order-count query +
+  `planId`) drives the cart UI (option removed + explanatory note for
+  ineligible users, tipax pre-selected); `createOrderAction` re-validates
+  server-side and rejects ineligible `free` requests. The `courier` ghost
+  enum (priceless → ۰ تومان bug) was removed from the shipping schema.
+
+### Changed
+- `verifyAuthenticityAction` no longer uses `mode: "insensitive"` (SQLite
+  sandbox compatibility + Prisma 6.19 typing); case-insensitivity is achieved
+  by upper-casing the input and matching stored upper-case codes.
+- Sandbox/preview Prisma datasource switched to SQLite
+  (`db/custom.db`); the verbatim PostgreSQL/Neon datasource is preserved in
+  `prisma/schema.postgres.prisma` (now including `OwnershipCertificate`).
+
 ## [0.14.0] — Phone auth, image-trust suite, 360° view, order-pipeline hardening (2026-11-29)
 
 ### Added

@@ -5,7 +5,8 @@ import { useToast } from "@/hooks/use-toast";
 import { MSymbol } from "@/components/icons";
 import { faDateTime, faNum, faPrice, ORDER_STATUS_FA } from "@/lib/fa";
 import { updateOrderStatusAction } from "@/lib/actions/orders";
-import type { AppData, OrderDTO } from "@/lib/types";
+import { CertificateOverlay, type CertificateData } from "@/components/storefront/CertificateCard";
+import type { AppData, ArtworkDTO, OrderDTO, OrderItemDTO, OwnershipCertificateDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Props = { data: AppData; navigate: (to: string) => void; refresh: () => void };
@@ -35,6 +36,13 @@ export function OrdersView({ data, navigate, refresh }: Props) {
   const isArtisan = user?.role === "ARTISAN" || user?.role === "ADMIN";
   const [tab, setTab] = useState<"mine" | "shop">(user?.role === "ARTISAN" ? "shop" : "mine");
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Feature 5 — certificate overlay state (auto-filled card per purchased item)
+  const [certItem, setCertItem] = useState<{
+    order: OrderDTO;
+    item: OrderItemDTO;
+    cert?: OwnershipCertificateDTO;
+    artwork?: ArtworkDTO;
+  } | null>(null);
 
   if (!user) {
     return (
@@ -67,6 +75,13 @@ export function OrdersView({ data, navigate, refresh }: Props) {
   };
 
   const sellerItems = (o: OrderDTO) => (user.role === "ADMIN" ? o.items : o.items.filter((i) => i.sellerId === user.id));
+
+  /** Build the auto-filled certificate data for a purchased item (feature 5). */
+  const openCertificate = (order: OrderDTO, item: OrderItemDTO) => {
+    const artwork = data.artworks.find((a) => a.code === item.artworkCode);
+    const cert = order.certificates?.find((c) => c.artworkId === artwork?.id);
+    setCertItem({ order, item, cert, artwork });
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-gutter py-space-lg pb-space-xl">
@@ -170,12 +185,12 @@ export function OrdersView({ data, navigate, refresh }: Props) {
                           </p>
                           {tab === "mine" && i.artworkCode && (
                             <button
-                              onClick={() => navigate(`verify/${i.artworkCode}`)}
+                              onClick={() => openCertificate(o, i)}
                               className="mt-0.5 text-[10px] font-bold text-on-tertiary-container bg-tertiary-fixed/50 hover:bg-tertiary-fixed rounded-lg px-2 py-0.5 transition flex items-center gap-1"
-                              title="استعلام اصالت و دریافت کارت اصالت (PDF)"
+                              title="کارت اصالت شما که پس از خرید به‌صورت خودکار صادر شده است (دانلود PDF)"
                             >
                               <MSymbol name="picture_as_pdf" size={11} />
-                              کارت اصالت
+                              کارت اصالت (PDF)
                             </button>
                           )}
                         </div>
@@ -297,6 +312,48 @@ export function OrdersView({ data, navigate, refresh }: Props) {
           })}
         </div>
       )}
+
+      {/* Feature 5 — auto-filled certificate overlay (download real PDF) */}
+      {certItem && certItem.order && certItem.item && (
+        <CertificateOverlay
+          d={buildCertificateData(certItem)}
+          onClose={() => setCertItem(null)}
+        />
+      )}
     </div>
   );
+}
+
+/**
+ * Feature 5 — assemble CertificateData from the auto-issued record + catalog.
+ * Buyer name/phone/city, order number and card serial come straight from the
+ * OwnershipCertificate row the server created the moment payment succeeded.
+ */
+function buildCertificateData(entry: {
+  order: OrderDTO;
+  item: OrderItemDTO;
+  cert?: OwnershipCertificateDTO;
+  artwork?: ArtworkDTO;
+}): CertificateData {
+  const { order, item, cert, artwork } = entry;
+  return {
+    code: item.artworkCode ?? artwork?.code ?? "—",
+    hologramCode: cert?.hologramCode ?? artwork?.authenticity?.hologramCode ?? null,
+    title: item.title,
+    image: item.image || artwork?.images?.[0] || null,
+    artisan: artwork?.seller.shopTitle ?? artwork?.seller.name ?? "—",
+    province: artwork?.province ?? null,
+    dimensions: artwork?.dimensions ?? null,
+    materials: artwork?.materials ?? null,
+    yearMade: artwork?.yearMade ?? null,
+    price: item.unitPrice,
+    issuedAt: cert?.issuedAt ?? order.createdAt,
+    buyer: {
+      name: cert?.buyerName ?? order.buyerName,
+      phone: cert?.buyerPhone ?? order.buyerPhone,
+      city: cert?.buyerCity ?? order.city,
+    },
+    orderNumber: order.orderNumber,
+    serialCode: cert?.serialCode ?? null,
+  };
 }

@@ -8,6 +8,8 @@ export type SellerDTO = {
   bio?: string | null;
   avatar?: string | null;
   verified: boolean;
+  /** Subscription plan of the workshop ("free" | "bronze" | "silver" | "gold") — drives the homepage Vitrine. */
+  planId?: string | null;
 };
 
 export type ReviewDTO = {
@@ -119,6 +121,18 @@ export type OrderItemDTO = {
   artworkCode?: string | null;
 };
 
+/** Auto-issued ownership/authenticity card (created server-side on payment success). */
+export type OwnershipCertificateDTO = {
+  id: string;
+  serialCode: string;
+  artworkId: string;
+  buyerName: string;
+  buyerPhone: string;
+  buyerCity?: string | null;
+  hologramCode?: string | null;
+  issuedAt: string;
+};
+
 export type OrderDTO = {
   id: string;
   orderNumber: string;
@@ -136,6 +150,8 @@ export type OrderDTO = {
   createdAt: string;
   items: OrderItemDTO[];
   tracking: Array<{ id: string; status: string; detail?: string | null; actor: string; createdAt: string }>;
+  /** Auto-issued certificates for this order's items (buyer view). */
+  certificates?: OwnershipCertificateDTO[];
   payments: Array<{
     id: string;
     gateway: string;
@@ -352,6 +368,10 @@ export type AppData = {
   settlements?: SettlementDTO[];
   labRequests?: LabRequestDTO[];
   plan?: PlanDTO | null;
+  /** Full plan ladder for the artisan plans showcase (free → gold). */
+  plans?: PlanDTO[];
+  /** Feature 6 — whether this user may pick «ارسال رایگان بیمه‌شده ریشه» (first purchase or plan holder). */
+  shippingFreeEligible?: boolean;
   // Notifications feed (loaded for ADMIN and ARTISAN sessions only)
   notifications?: NotificationDTO[];
   // Admin

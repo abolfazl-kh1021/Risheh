@@ -26,12 +26,13 @@ type Props = {
 };
 
 const SHIPPING_OPTIONS: Array<{
-  id: "free" | "courier" | "tipax";
+  id: "free" | "tipax";
   label: string;
   price: number;
   desc: string;
   icon: string;
 }> = [
+  // Feature 6 — shown ONLY to first-time buyers or plan holders (data.shippingFreeEligible).
   { id: "free", label: "ارسال رایگان بیمه‌شده ریشه", price: 0, desc: "بسته‌بندی ایمن و بیمه ۱۰۰٪ مرسوله — هدیه ریشه برای آثار فاخر", icon: "local_shipping" },
   { id: "tipax", label: "ارسال سریع تیپاکس سراسری", price: 75000, desc: "بسته‌بندی ضربه‌گیر ۵ لایه و هاردباکس محافظ؛ ۲ تا ۳ روز کاری", icon: "schedule" },
 ];
@@ -53,7 +54,10 @@ function parseVariant(variant: string): string[] {
 export function CartView({ data, navigate, refresh, onStartPayment }: Props) {
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
-  const [shipping, setShipping] = useState<"free" | "courier" | "tipax">("free");
+  // Feature 6: «ارسال رایگان بیمه‌شده» is removed for users who are neither
+  // first-time buyers nor plan holders — server enforces the same rule.
+  const freeEligible = data.shippingFreeEligible ?? false;
+  const [shipping, setShipping] = useState<"free" | "tipax">(freeEligible ? "free" : "tipax");
   const [form, setForm] = useState({
     buyerName: data.user?.name ?? "",
     buyerPhone: data.user?.phone ?? "",
@@ -328,7 +332,7 @@ export function CartView({ data, navigate, refresh, onStartPayment }: Props) {
               شیوه ارسال و بسته‌بندی ایمن
             </h2>
             <div className="flex flex-col gap-2">
-              {SHIPPING_OPTIONS.map((o) => (
+              {SHIPPING_OPTIONS.filter((o) => o.id !== "free" || freeEligible).map((o) => (
                 <label
                   key={o.id}
                   className={cn(
@@ -359,6 +363,15 @@ export function CartView({ data, navigate, refresh, onStartPayment }: Props) {
                   </div>
                 </label>
               ))}
+              {!freeEligible && (
+                <div className="rounded-xl bg-tertiary-fixed/30 border border-tertiary-fixed-dim/60 p-3 flex items-start gap-2 text-[11px] text-on-tertiary-fixed-variant leading-relaxed">
+                  <MSymbol name="card_giftcard" size={16} className="shrink-0 mt-0.5" />
+                  <span>
+                    ارسال رایگان بیمه‌شده ریشه ویژه نخستین خرید شما از ریشه یا اعضای پلن است؛ پس از نخستین
+                    خرید موفق (یا با تهیه پلن عضویت) این گزینه برای سفارش‌های بعدی شما فعال می‌شود.
+                  </span>
+                </div>
+              )}
             </div>
           </section>
 
@@ -431,7 +444,10 @@ export function CartView({ data, navigate, refresh, onStartPayment }: Props) {
                   accent
                 />
               )}
-              <Row label="بسته‌بندی کادویی و بیمه مرسوله:" value="رایگان (هدیه ریشه)" />
+              <Row
+                label="بسته‌بندی کادویی و بیمه مرسوله:"
+                value={shippingCost === 0 ? "رایگان (هدیه ریشه)" : "بر اساس شیوه ارسال"}
+              />
               <Row label="هزینه حمل و نقل ایمن:" value={shippingCost === 0 ? "رایگان" : `${faPrice(shippingCost)} تومان`} />
               <div className="border-t border-dashed border-outline-variant/50 my-1" />
               <div className="flex items-center justify-between">

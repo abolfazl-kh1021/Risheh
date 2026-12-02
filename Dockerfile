@@ -57,6 +57,13 @@ ENV NEXT_TELEMETRY_DISABLED=1 \
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
+# The repo ships the SQLite (sandbox) schema as prisma/schema.prisma; this
+# image is the PostgreSQL edition (entrypoint runs `prisma migrate deploy`
+# against a postgres DATABASE_URL at boot) → swap in the production schema
+# before generating the client, otherwise the container would carry a sqlite
+# client and fail with P1012 ("the URL must start with the protocol `file:`").
+RUN cp prisma/schema.postgres.prisma prisma/schema.prisma
+
 # Prisma client + production build (the `build` script also copies
 # .next/static and public into the standalone output for the runner).
 RUN bun run build

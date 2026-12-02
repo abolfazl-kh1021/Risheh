@@ -32,9 +32,24 @@ import type { ActionResult } from "@/lib/actions/auth";
  */
 
 const SHIPPING_METHODS: Record<string, number> = {
-  free: 0, // ارسال رایگان بیمه‌شده ریشه
+  free: 0, // ارسال رایگان بیمه‌شده ریشه — gated (first purchase or plan holder, feature 6)
   tipax: 75000, // ارسال سریع تیپاکس سراسری
 };
+
+/**
+ * Feature 6 — «ارسال رایگان بیمه‌شده ریشه» is NOT for everyone:
+ * eligible ONLY on the buyer's first successful purchase from Risheh
+ * OR while the account holds any membership plan. Everyone else must
+ * pick a paid shipping method (the option is removed from their UI too).
+ */
+async function freeShippingEligible(userId: string): Promise<boolean> {
+  const u = await db.user.findUnique({ where: { id: userId }, select: { planId: true } });
+  if (u?.planId) return true;
+  const paidOrders = await db.order.count({
+    where: { buyerId: userId, status: { in: ["PAID", "PREPARING", "SHIPPED", "DELIVERED"] } },
+  });
+  return paidOrders === 0;
+}
 
 /** 10% platform commission — demo accounting model (M8). */
 const COMMISSION_RATE = 0.1;
@@ -54,7 +69,7 @@ const addressSchema = z.object({
     .optional()
     .or(z.literal("")),
   note: z.string().max(300).optional().or(z.literal("")),
-  shippingMethod: z.enum(["free", "courier", "tipax"]).default("free"),
+  shippingMethod: z.enum(["free", "tipax"]).default("free"),
   // Optional checkout discount code (S7) — validated + recomputed server-side.
   discountCode: z.string().max(40).optional().or(z.literal("")),
 });
@@ -132,6 +147,21 @@ export async function createOrderAction(
   // Collision-free order number (timestamp + random suffix, uniqueness-checked).
   const orderNumber = await uniqueOrderNumber();
   const authority = `DEMO-${randomBytes(12).toString("hex")}`;
+
+  // Feature 6 (server-side enforcement): the FREE insured shipping method is
+  // validated against the same eligibility rule as the UI — first purchase or
+  // plan holder. An ineligible request can never sneak a zero shipping cost.
+  if (parsed.data.shippingMethod === "free") {
+    const eligible = await freeShippingEligible(user.id);
+    if (!eligible) {
+      return {
+        ok: false,
+        error:
+          "ارسال رایگان بیمه‌شده ریشه ویژه نخستین خرید شما یا اعضای پلن است؛ لطفاً یکی از شیوه‌های ارسال دیگر را انتخاب کنید.",
+      };
+    }
+  }
+
   const shipping = SHIPPING_METHODS[parsed.data.shippingMethod] ?? 0;
   const total = Math.max(0, subtotal - discount) + shipping;
 
@@ -362,6 +392,48 @@ export async function verifyDemoPaymentAction(
             }
           }
         }
+
+        // 5.5) Feature 5 — AUTO-ISSUE the ownership/authenticity card for every
+        //      purchased artwork, pre-filled with buyer + product data so the
+        //      downloadable PDF certificate needs no manual input. Idempotent
+        //      (unique orderId+artworkId) and inside the same atomic transaction.
+        const artworkRows = await tx.artwork.findMany({
+          where: { id: { in: [...new Set(payment.order.items.map((i) => i.artworkId))] } },
+          select: { id: true, authenticity: { select: { hologramCode: true } } },
+        });
+        const holoByArtwork = new Map<string, string | null>(
+          artworkRows.map((a) => [a.id, a.authenticity?.hologramCode ?? null])
+        );
+        for (let i = 0; i < payment.order.items.length; i++) {
+          const item = payment.order.items[i];
+          const already = await tx.ownershipCertificate.findFirst({
+            where: { orderId: payment.orderId, artworkId: item.artworkId },
+            select: { id: true },
+          });
+          if (already) continue;
+          await tx.ownershipCertificate.create({
+            data: {
+              // Deterministic, collision-free serial: order number is unique
+              // and the item index disambiguates multi-item orders.
+              serialCode: `RSH-CERT-${payment.order.orderNumber.replace("RSH-ORD-", "")}-${String(i + 1).padStart(2, "0")}`,
+              orderId: payment.orderId,
+              artworkId: item.artworkId,
+              buyerId: payment.order.buyerId,
+              buyerName: payment.order.buyerName,
+              buyerPhone: payment.order.buyerPhone,
+              buyerCity: payment.order.city,
+              hologramCode: holoByArtwork.get(item.artworkId) ?? null,
+            },
+          });
+        }
+        await tx.trackingEvent.create({
+          data: {
+            orderId: payment.orderId,
+            status: "PAID",
+            detail: `کارت اصالت و مالکیت (${payment.order.items.length} قلم) به‌صورت خودکار برای خریدار صادر شد.`,
+            actor: "سامانه ریشه",
+          },
+        });
 
         // 6) Successful checkout clears the buyer's cart (order was created from it).
         await tx.cartItem.deleteMany({

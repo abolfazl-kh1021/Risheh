@@ -103,13 +103,15 @@ export async function verifyAuthenticityAction(code: string): Promise<VerifyResu
   }
 
   // Look up by hologram code or artwork code (trusted stored records only).
-  // `mode: "insensitive"` keeps the SQLite-era behaviour (case-insensitive
-  // lookup) on PostgreSQL, where LIKE is case-sensitive by default.
+  // Case-insensitivity is achieved by normalising the input (upper-case) and
+  // storing codes upper-case at seed/issue time — works identically on the
+  // SQLite sandbox AND PostgreSQL (no connector-specific `mode` filter).
   const record = await dbRetry(() =>
     db.authenticityRecord.findFirst({
       where: {
         OR: [
-          { hologramCode: { contains: normalized, mode: "insensitive" } },
+          { hologramCode: { contains: normalized } },
+          { hologramCode: { contains: normalized.toLowerCase() } },
           { artwork: { code: normalized.replace("-H", "") } },
           { artwork: { code: normalized } },
         ],

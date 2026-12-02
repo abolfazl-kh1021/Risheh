@@ -186,7 +186,7 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
                 className="w-full aspect-[4/3] object-cover"
               />
               {/* Faint QR watermark — scan to open the verify page for this product */}
-              <ArtworkQrBadge code={artwork.code} size={72} className="bottom-2 left-2" />
+              <ArtworkQrBadge code={artwork.code} size={96} className="bottom-3 left-3" />
               <div className="absolute top-3 right-3 flex flex-col gap-2 items-start">
                 {artwork.authenticity?.status === "VERIFIED" && (
                   <span className="inline-flex items-center gap-1 bg-secondary text-white text-[11px] font-bold rounded-full px-3 py-1.5 shadow">
@@ -305,7 +305,7 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
               </div>
               <div className="flex items-center gap-1.5 text-xs text-secondary pt-1">
                 <MSymbol name="check_circle" size={16} />
-                بیمه سلامت کالا و ارسال رایگان — شامل مالیات و حق‌الزحمه شناسنامه رسمی
+                بیمه سلامت کالا — ارسال رایگان بیمه‌شده ویژه نخستین خرید یا اعضای پلن ریشه
               </div>
             </div>
 
