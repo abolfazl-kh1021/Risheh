@@ -2,6 +2,32 @@
 
 All notable changes. Dates are build-session-relative (single working session).
 
+## [0.16.2] — Postgres migration catch-up (fixes Docker/CI seed crash) (2026-12-03)
+
+- **fix(db): new migration `20261203100000_plan_ladder_and_3d_studio`.**
+  The v0.16.0 objects — `subscription_plans."order"` (ladder position),
+  `plan_purchases` (seller plan purchases) and `product_3d_models` (Risheh
+  3D Studio) — had only ever been created via `prisma db push` in the dev
+  workflow; the versioned Postgres migrations never contained them. Docker,
+  GitHub Actions and Vercel provision with `prisma migrate deploy`, so a
+  fresh database lacked the objects and the demo seed crashed with
+  `P2022: The column 'order' does not exist in the current database` on
+  `prisma.subscriptionPlan.create()` (visible in the "Docker image & smoke
+  test" job and in local `docker run`).
+- Every statement is guarded (`ADD COLUMN IF NOT EXISTS`,
+  `CREATE TABLE IF NOT EXISTS`, `duplicate_object` trap on FKs), so databases
+  that already contain the objects (e.g. a Neon DB provisioned with `db push`)
+  migrate cleanly instead of erroring.
+- **Verified end-to-end against real PostgreSQL 16** (embedded binaries in the
+  sandbox): fresh DB → `migrate deploy` applies all 6 migrations →
+  `bun prisma/seed.ts` completes (8 users / 58 artworks / 4 plans ordered
+  free=0→gold=3 / 2 plan purchases / 2 3D models) → app boots, `/api/health`
+  200, homepage renders the Gold vitrine + published 3D model. Re-running the
+  guarded SQL on a complete DB is a clean no-op.
+- Action for existing deployments: none — `migrate deploy` (Vercel build /
+  Docker entrypoint) picks the migration up automatically; data is untouched.
+- Files: `prisma/migrations/20261203100000_plan_ladder_and_3d_studio/migration.sql` (new).
+
 ## [0.16.1] — 360° is a Gold-plan exclusive (2026-12-03)
 
 - **fix(3d): the photo-turntable «نمای ۳۶۰ درجه» button no longer appears on
