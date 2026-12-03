@@ -18,18 +18,25 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const { id } = await ctx.params;
   const model = await db.product3DModel.findUnique({
     where: { id },
-    select: { status: true, modelUrl: true },
+    select: {
+      status: true,
+      modelUrl: true,
+      product: { select: { seller: { select: { planId: true } } } },
+    },
   });
   if (!model || !model.modelUrl) {
     return NextResponse.json({ ok: false, error: "مدل سه‌بعدی یافت نشد." }, { status: 404 });
   }
 
   const isPublished = model.status === "PUBLISHED";
-  if (!isPublished) {
+  const isGoldWorkshop = model.product.seller.planId === "gold";
+  const publiclyAvailable = isPublished && isGoldWorkshop;
+  if (!publiclyAvailable) {
     const user = await getCurrentUser();
     if (!user || user.role !== "ADMIN") {
-      // Unpublished drafts are not publicly accessible.
-      return NextResponse.json({ ok: false, error: "این مدل هنوز منتشر نشده است." }, { status: 403 });
+      // Drafts are private; published models also stop being public if the
+      // seller no longer holds the Gold plan.
+      return NextResponse.json({ ok: false, error: "این مدل برای دسترسی عمومی فعال نیست." }, { status: 403 });
     }
   }
 
@@ -44,7 +51,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     headers: {
       "Content-Type": "model/gltf-binary",
       "Content-Length": String(buf.length),
-      "Cache-Control": isPublished ? "public, max-age=3600" : "private, no-store",
+      // Re-check the current Gold entitlement on every request; do not let a
+      // browser/CDN keep serving a model after a workshop is downgraded.
+      "Cache-Control": "private, no-store",
       ...(download ? { "Content-Disposition": "attachment; filename=risheh-model.glb" } : {}),
     },
   });

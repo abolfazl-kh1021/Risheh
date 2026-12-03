@@ -4,11 +4,10 @@
  * Admin — «استودیو مدل سه‌بعدی» section (Risheh 3D Studio).
  *
  * Workflow implemented here (server-enforced at every step):
- *   1. Pick a product — ONLY artworks of Silver/Gold workshops are modelable;
+ *   1. Pick a product — ONLY artworks of Gold-plan workshops are modelable;
  *      other shops' products are listed but locked with an explanation.
- *   2. Configure the offline generator (template + real dimensions) and copy
- *      the exact python/risheh_3d command / Colab step — zero API cost: the
- *      GLB is produced OFFLINE by the admin, never by a live GPU service.
+ *   2. Choose one of two simple paths: upload an existing GLB, or use the
+ *      guided one-product Colab notebook to create a GLB from a product photo.
  *   3. Upload the GLB → server signature+structure validation →
  *      READY_FOR_REVIEW (or FAILED with the report).
  *   4. Preview in the real viewer, then approve → publish (or reject with a
@@ -95,9 +94,9 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
   const [rejecting, setRejecting] = useState<ModelRow | null>(null);
   const [rejectReason, setRejectReason] = useState("");
 
-  // generator form
+  // Two simple workflows: upload an existing GLB, or create one with the guided Colab notebook.
+  const [studioMode, setStudioMode] = useState<"existing" | "create">("existing");
   const [productType, setProductType] = useState("FRAMED_ARTWORK");
-  const [generationMethod, setGenerationMethod] = useState("PROCEDURAL");
   const [width, setWidth] = useState("");
   const [height, setHeight] = useState("");
   const [depth, setDepth] = useState("");
@@ -133,19 +132,6 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
 
   const publishedCount = models.filter((m) => m.status === "PUBLISHED").length;
 
-  const cliCommand = useMemo(() => {
-    const dims = `--width ${width || 40} --height ${height || 55} --depth ${depth || 3.5}`;
-    const extra =
-      productType === "FRAMED_ARTWORK"
-        ? ` --frame-width ${frame || 4}${medallion ? " --medallion" : ""}`
-        : productType === "TEXTILE"
-          ? " --thickness 1.4"
-          : productType === "DECORATIVE_PLATE"
-            ? " --rim-height 2.2"
-            : "";
-    return `python -m risheh_3d.cli generate \\\n  --image <مسیر عکس اصلی محصول> \\\n  --type ${productType.toLowerCase()} \\\n  ${dims}${extra} \\\n  --out model.glb`;
-  }, [productType, width, height, depth, frame, medallion]);
-
   const upload = async (file: File) => {
     if (!selected || busy) return;
     setBusy(true);
@@ -153,13 +139,23 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
       const fd = new FormData();
       fd.append("file", file);
       fd.append("productId", selected.id);
-      fd.append("productType", productType);
-      fd.append("generationMethod", generationMethod);
-      if (width) fd.append("width", width);
-      if (height) fd.append("height", height);
-      if (depth) fd.append("depth", depth);
-      fd.append("params", JSON.stringify({ productType, frameWidth: Number(frame) || null, medallion }));
-      fd.append("adminNotes", `قالب ${PRODUCT_TYPES.find((t) => t.id === productType)?.label ?? productType}`);
+      const uploadType = studioMode === "existing" ? "IMPORTED" : productType;
+      fd.append("productType", uploadType);
+      fd.append("generationMethod", studioMode === "existing" ? "IMPORTED" : "PROCEDURAL");
+      if (studioMode === "create") {
+        if (width) fd.append("width", width);
+        if (height) fd.append("height", height);
+        if (depth) fd.append("depth", depth);
+      }
+      fd.append("params", JSON.stringify({
+        productType: uploadType,
+        frameWidth: studioMode === "create" ? (Number(frame) || null) : null,
+        medallion: studioMode === "create" && medallion,
+        source: studioMode === "existing" ? "uploaded-existing-glb" : "risheh-quick-colab",
+      }));
+      fd.append("adminNotes", studioMode === "existing"
+        ? "بارگذاری مدل GLB آماده"
+        : `مدل تولیدشده با راهنمای ریشه — ${PRODUCT_TYPES.find((t) => t.id === productType)?.label ?? productType}`);
 
       const res = await fetch("/api/admin/3d-models/upload", { method: "POST", body: fd });
       const json = await res.json();
@@ -291,107 +287,102 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
             <span className="text-[10px] text-outline">{selected.code} • {selected.seller.shopTitle ?? selected.seller.name}</span>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Parameters */}
-            <div className="flex flex-col gap-2.5">
-              <label className="text-[11px] font-bold text-on-surface-variant">
-                قالب هندسی (بر اساس نوع اثر)
-                <select
-                  value={productType}
-                  onChange={(e) => setProductType(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-2.5 text-xs text-primary focus:outline-none focus:border-secondary"
-                >
-                  {PRODUCT_TYPES.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label} — {t.hint}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                <NumField label="عرض (cm)" value={width} onChange={setWidth} placeholder="40" />
-                <NumField label="ارتفاع (cm)" value={height} onChange={setHeight} placeholder="55" />
-                <NumField label="عمق کل (cm)" value={depth} onChange={setDepth} placeholder="3.5" />
-              </div>
-              {productType === "FRAMED_ARTWORK" && (
-                <div className="grid grid-cols-2 gap-2 items-end">
-                  <NumField label="ضخامت قاب (cm)" value={frame} onChange={setFrame} placeholder="4" />
-                  <label className="flex items-center gap-2 text-[11px] font-bold text-primary pb-2">
-                    <input type="checkbox" checked={medallion} onChange={(e) => setMedallion(e.target.checked)} className="accent-[#186969]" />
-                    مدالیون تزئینی مرکزی
+          {/* Two clear workflows */}
+          <div className="flex flex-wrap gap-2 mb-4" role="tablist" aria-label="روش افزودن مدل سه‌بعدی">
+            <button type="button" role="tab" aria-selected={studioMode === "existing"} onClick={() => setStudioMode("existing")}
+              className={cn("flex-1 min-w-[190px] rounded-xl border px-4 py-3 text-xs font-black transition",
+                studioMode === "existing" ? "border-secondary bg-secondary/10 text-primary" : "border-outline-variant/50 bg-surface-container-low text-on-surface-variant hover:border-secondary/50")}>
+              <span className="flex items-center justify-center gap-2"><MSymbol name="folder_open" size={17} />فایل GLB آماده دارم</span>
+              <span className="block mt-1 text-[10px] font-normal opacity-75">انتخاب فایل از کامپیوتر و بارگذاری</span>
+            </button>
+            <button type="button" role="tab" aria-selected={studioMode === "create"} onClick={() => setStudioMode("create")}
+              className={cn("flex-1 min-w-[190px] rounded-xl border px-4 py-3 text-xs font-black transition",
+                studioMode === "create" ? "border-secondary bg-secondary/10 text-primary" : "border-outline-variant/50 bg-surface-container-low text-on-surface-variant hover:border-secondary/50")}>
+              <span className="flex items-center justify-center gap-2"><MSymbol name="auto_awesome" size={17} />می‌خواهم مدل جدید بسازم</span>
+              <span className="block mt-1 text-[10px] font-normal opacity-75">راهنمای ساده ساخت از روی عکس محصول</span>
+            </button>
+          </div>
+
+          {studioMode === "existing" ? (
+            <div className="rounded-2xl border border-outline-variant/50 bg-surface-container-low p-4">
+              <div className="flex items-start gap-3">
+                <div className="rounded-xl bg-secondary/10 p-3 text-secondary"><MSymbol name="view_in_ar" size={25} /></div>
+                <div className="flex-1">
+                  <h3 className="text-sm font-black text-primary">بارگذاری مدل سه‌بعدی آماده</h3>
+                  <p className="mt-1 text-xs leading-6 text-on-surface-variant">
+                    اگر فایل GLB را قبلاً با Blender، اسکن سه‌بعدی یا ابزار دیگری ساخته‌ای، همین‌جا انتخابش کن.
+                    نیازی به کولب یا اجرای کد پایتون نیست.
+                  </p>
+                  <label className={cn("mt-4 flex min-h-36 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-5 text-center transition",
+                    busy ? "border-outline-variant/40 opacity-60" : "border-secondary/50 bg-surface-container-lowest hover:bg-secondary/5")}>
+                    <input ref={fileInput} type="file" accept=".glb,model/gltf-binary" className="hidden" disabled={busy}
+                      onChange={(e) => { const file = e.target.files?.[0]; if (file) upload(file); }} />
+                    <MSymbol name="cloud_upload" size={30} className="text-secondary" />
+                    <span className="text-xs font-black text-primary">{busy ? "در حال بارگذاری و بررسی فایل…" : "برای انتخاب فایل GLB کلیک کن"}</span>
+                    <span className="text-[10px] text-outline">فرمت GLB 2.0 • حداکثر حجم ۴۰ مگابایت</span>
                   </label>
                 </div>
-              )}
-              <label className="text-[11px] font-bold text-on-surface-variant flex flex-col gap-1">
-                روش تولید
-                <select
-                  value={generationMethod}
-                  onChange={(e) => setGenerationMethod(e.target.value)}
-                  className="w-full rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-2.5 text-xs text-primary focus:outline-none focus:border-secondary"
-                >
-                  <option value="PROCEDURAL">PROCEDURAL — تولید با بسته risheh_3d (توصیه‌شده)</option>
-                  <option value="IMPORTED">IMPORTED — مدل آماده خارجی (بلندر/اسکن چندنما)</option>
-                </select>
-              </label>
-
-              {/* Offline command snippet — zero-cost pipeline */}
-              <div className="rounded-xl bg-[#07221e] p-3 border border-white/10">
-                <p className="text-[10px] font-bold text-brand-lightGold flex items-center gap-1.5 mb-1.5">
-                  <MSymbol name="tune" size={13} />
-                  فرمان آفلاین تولید (کولب یا سیستم محلی) — بدون هزینه API
-                </p>
-                <pre className="text-[10px] leading-relaxed text-white/80 whitespace-pre-wrap font-mono" dir="ltr">
-                  {cliCommand}
-                </pre>
-                <button
-                  onClick={() => {
-                    navigator.clipboard?.writeText(cliCommand.replace(/\\\n\s*/g, " ")).then(
-                      () => toast({ title: "فرمان کپی شد", description: "در کولب یا ترمینال خود اجرا کنید." }),
-                      () => toast({ title: "کپی ناموفق بود", variant: "destructive" })
-                    );
-                  }}
-                  className="mt-2 rounded-lg bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 text-[10px] font-bold transition"
-                >
-                  کپی فرمان
-                </button>
               </div>
             </div>
-
-            {/* Upload + info */}
-            <div className="flex flex-col gap-2.5">
-              <label
-                className={cn(
-                  "flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-6 text-center transition cursor-pointer",
-                  busy ? "border-outline-variant/40 opacity-60" : "border-secondary/50 hover:bg-secondary/5"
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="flex flex-col gap-3 rounded-2xl border border-outline-variant/50 bg-surface-container-low p-4">
+                <div>
+                  <h3 className="text-sm font-black text-primary">۱. مشخصات مدل را تعیین کن</h3>
+                  <p className="mt-1 text-[10px] leading-5 text-on-surface-variant">قالبی را انتخاب کن که به جنس اثر نزدیک‌تر است. ابعاد را بر اساس اندازه تقریبی محصول وارد کن.</p>
+                </div>
+                <label className="text-[11px] font-bold text-on-surface-variant">نوع محصول
+                  <select value={productType} onChange={(e) => setProductType(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-outline-variant/60 bg-surface-container-lowest px-3 py-2.5 text-xs text-primary focus:outline-none focus:border-secondary">
+                    {PRODUCT_TYPES.filter((t) => t.id !== "IMPORTED").map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                  </select>
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  <NumField label="عرض (cm)" value={width} onChange={setWidth} placeholder="40" />
+                  <NumField label="ارتفاع (cm)" value={height} onChange={setHeight} placeholder="55" />
+                  <NumField label="عمق (cm)" value={depth} onChange={setDepth} placeholder="3.5" />
+                </div>
+                {productType === "FRAMED_ARTWORK" && (
+                  <div className="grid grid-cols-2 gap-2 items-end">
+                    <NumField label="عرض قاب (cm)" value={frame} onChange={setFrame} placeholder="4" />
+                    <label className="flex items-center gap-2 text-[11px] font-bold text-primary pb-2">
+                      <input type="checkbox" checked={medallion} onChange={(e) => setMedallion(e.target.checked)} className="accent-[#186969]" />
+                      مدالیون مرکزی
+                    </label>
+                  </div>
                 )}
-              >
-                <input
-                  ref={fileInput}
-                  type="file"
-                  accept=".glb,model/gltf-binary"
-                  className="hidden"
-                  disabled={busy}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) upload(f);
-                  }}
-                />
-                <MSymbol name="cloud_upload" size={30} className="text-secondary" />
-                <span className="text-xs font-black text-primary">
-                  {busy ? "در حال بارگذاری و اعتبارسنجی…" : "بارگذاری فایل GLB تولیدشده"}
-                </span>
-                <span className="text-[10px] text-outline leading-relaxed">
-                  امضا و ساختار فایل در سرور اعتبارسنجی می‌شود (GLB 2.0، حداکثر ۴۰MB). اگر مدل معتبر باشد
-                  نسخه جدید «آماده بازبینی» ثبت می‌شود؛ در غیر این صورت با وضعیت FAILED و گزارش خطا ثبت می‌شود.
-                </span>
-              </label>
-              <div className="text-[10px] text-outline leading-relaxed rounded-xl bg-surface-container p-3">
-                <b className="text-primary">پس از بارگذاری:</b> پیش‌نمایش را ببینید، در صورت رضایت «تایید» و سپس
-                «انتشار» را بزنید؛ دکمه نمای ۳۶۰ درجه بلافاصله در صفحه محصول فعال می‌شود. نسخه منتشرشده با
-                بارگذاری بعدی بازنویسی نمی‌شود — هر فایل یک نسخه جدید است.
+                <a href="/downloads/Risheh_3D_Quick_Generator.ipynb" download
+                  className="mt-1 inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-xs font-black text-white transition hover:opacity-90">
+                  <MSymbol name="download" size={17} />دانلود ابزار آماده ساخت مدل
+                </a>
+              </div>
+              <div className="flex flex-col gap-3 rounded-2xl border border-outline-variant/50 bg-surface-container-low p-4">
+                <h3 className="text-sm font-black text-primary">۲. ساخت مدل با چند مرحله ساده</h3>
+                <ol className="list-decimal space-y-2 pr-5 text-[11px] leading-6 text-on-surface-variant">
+                  <li>فایل راهنمای دانلودشده را در <b className="text-primary">Google Colab</b> باز کن.</li>
+                  <li>سلول‌ها را به ترتیب اجرا کن و عکس اصلی همین محصول را بارگذاری کن.</li>
+                  <li>نوع اثر و ابعاد را وارد کن؛ فایل GLB به‌صورت خودکار ساخته و دانلود می‌شود.</li>
+                  <li>به همین صفحه برگرد و فایل GLB خروجی را در کادر بارگذاری انتخاب کن.</li>
+                </ol>
+                <a href="https://colab.research.google.com/" target="_blank" rel="noreferrer"
+                  className="inline-flex items-center justify-center gap-2 rounded-xl border border-secondary/50 bg-surface-container-lowest px-4 py-2.5 text-xs font-bold text-secondary hover:bg-secondary/5">
+                  <MSymbol name="open_in_new" size={16} />باز کردن Google Colab
+                </a>
+                <div className="rounded-xl bg-tertiary-fixed/30 p-3 text-[10px] leading-5 text-on-tertiary-fixed-variant">
+                  <b>نکته:</b> ساخت هندسه در Colab رایگان انجام می‌شود؛ سایت فقط فایل GLB نهایی را دریافت و اعتبارسنجی می‌کند.
+                  فایل به‌صورت خودکار منتشر نمی‌شود و ابتدا باید پیش‌نمایش، تایید و انتشار را انجام دهی.
+                </div>
+                <label className={cn("mt-auto flex min-h-28 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-4 text-center transition",
+                  busy ? "border-outline-variant/40 opacity-60" : "border-secondary/50 bg-surface-container-lowest hover:bg-secondary/5")}>
+                  <input ref={fileInput} type="file" accept=".glb,model/gltf-binary" className="hidden" disabled={busy}
+                    onChange={(e) => { const file = e.target.files?.[0]; if (file) upload(file); }} />
+                  <MSymbol name="cloud_upload" size={25} className="text-secondary" />
+                  <span className="text-xs font-black text-primary">{busy ? "در حال بارگذاری و بررسی فایل…" : "۳. انتخاب فایل GLB ساخته‌شده"}</span>
+                  <span className="text-[10px] text-outline">فایل خروجی Colab را اینجا بارگذاری کن</span>
+                </label>
               </div>
             </div>
-          </div>
+          )}
 
           {/* Version history */}
           <div className="mt-4">

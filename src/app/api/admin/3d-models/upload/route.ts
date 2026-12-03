@@ -23,7 +23,7 @@ export const maxDuration = 120;
  *
  * Rules enforced here (never trusted from the client):
  *  - ADMIN session required.
- *  - The product's workshop MUST hold the Silver/Gold plan (360° feature).
+ *  - The product's workshop MUST hold the Gold plan (360° feature).
  *  - The uploaded file MUST be a structurally valid GLB 2.0; otherwise the
  *    record is created with status FAILED and the report is stored — nothing
  *    is ever silently accepted.
@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "روش تولید نامعتبر است." }, { status: 400 });
   }
 
-  // ---- Silver/Gold gate (server-side) ----
+  // ---- Gold-plan gate (server-side) ----
   const eligibility = await checkProduct3dEligibility(productId);
   if (!eligibility.ok) {
     return NextResponse.json({ ok: false, error: eligibility.error }, { status: 403 });

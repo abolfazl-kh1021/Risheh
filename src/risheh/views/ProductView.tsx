@@ -216,7 +216,7 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
                 fallback while no model is published yet. Non-Gold products
                 never show any 360° control (server-verified in data layer). */}
             <div className="grid grid-cols-2 gap-2 mt-3">
-              {artwork.model3dUrl && (
+              {artwork.seller.planId === "gold" && artwork.model3dUrl && (
                 <button
                   onClick={() => setModel3dOpen(true)}
                   className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-l from-tertiary-fixed to-tertiary-fixed-dim text-on-tertiary-fixed-variant hover:brightness-105 py-3 text-xs font-black transition shadow-md"
@@ -225,7 +225,7 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
                   نمای سه‌بعدی ۳۶۰ درجه (مدل حجمی ریشه)
                 </button>
               )}
-              {!artwork.model3dUrl && artwork.seller.planId === "gold" && (
+              {artwork.seller.planId === "gold" && !artwork.model3dUrl && (
                 <button
                   onClick={() => setSpinOpen(true)}
                   className="flex items-center justify-center gap-2 rounded-xl border border-secondary/50 bg-secondary/5 text-secondary hover:bg-secondary/10 py-2.5 text-xs font-bold transition"

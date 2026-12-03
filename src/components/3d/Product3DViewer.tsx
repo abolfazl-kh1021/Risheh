@@ -10,7 +10,7 @@
  *
  * Integration contract: the parent (ProductView) only opens this viewer when
  * `artwork.model3dUrl` exists — which the data layer sets exclusively for
- * artworks whose workshop holds the Silver/Gold plan AND whose model row is
+ * artworks whose workshop holds the Gold plan AND whose model row is
  * PUBLISHED. Draft models never reach the storefront (server-enforced).
  *
  * Next.js App Router: this is a Client Component; the custom element and the
