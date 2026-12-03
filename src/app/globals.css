@@ -497,6 +497,32 @@ img {
   transform-origin: right;
 }
 
+/* ---------------- Hero carousel banner polish (Ken Burns + copy entrance) ----------------
+   The active banner slowly zooms (Ken Burns) while its slide is on screen, and
+   the copy block (kicker / headline / description / CTA) rises in with a small
+   stagger every time the slide becomes active. The global prefers-reduced-motion
+   rule above neutralises both effects automatically. */
+@keyframes heroKenBurns {
+  from { transform: scale(1.01); }
+  to { transform: scale(1.09); }
+}
+.hero-kenburns {
+  animation: heroKenBurns 8.5s ease-out forwards;
+  will-change: transform;
+}
+
+@keyframes heroRise {
+  from { opacity: 0; transform: translateY(22px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.hero-rise {
+  animation: heroRise 0.65s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+.hero-rise-1 { animation-delay: 0.08s; }
+.hero-rise-2 { animation-delay: 0.18s; }
+.hero-rise-3 { animation-delay: 0.3s; }
+.hero-rise-4 { animation-delay: 0.42s; }
+
 /* ---------------- Print: certificate card only ---------------- */
 @media print {
   @page {

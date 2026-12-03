@@ -2,19 +2,92 @@
 
 All notable changes. Dates are build-session-relative (single working session).
 
-## [0.15.1] — CI fix: Postgres schema swap before migrate deploy / docker build (2026-12-03)
+## [0.15.4] — Carousel fully responsive on phones (portrait banners + bottom copy) (2026-12-03)
+
+- **fix(home): the banners were unreadable on phones.** The landscape
+  1600×901 banners in a ~366×420 phone box kept only ~45% of their width
+  under `object-cover` — subjects were cut, the bare app banner's baked copy
+  shrank to an illegible sliver, and the copy overlay floated over nothing.
+- **feat(home): phone-portrait banners.** A sharp script
+  (`scripts/make-hero-portraits.mjs`) crops each banner's subject into a
+  700×901 `hero-N-mobile.webp` (86–180 KB, q82). `<picture>` swaps the
+  portrait source in below `sm` (`max-width: 639.98px`); md+/desktop keep
+  the untouched landscape artwork (zero visual change there).
+- **feat(home): bottom-anchored copy on phones.** Below `sm` the gradient
+  flips to `bg-gradient-to-t` (dark from the bottom, taller bottom shade
+  `h-56`) and the copy overlay anchors `justify-end` with `pb-16` so the
+  subject stays visible above the text; from `sm` the old right-side
+  landscape composition is restored.
+- **fix(home): the bare app banner on phones.** Its baked copy only exists
+  in the landscape file, so on phones the slide renders the standard React
+  overlay (kicker/title/desc + CTA, `sm:hidden`), the floating pill CTA
+  becomes `hidden sm:inline-flex` (no double buttons), and the whole-slide
+  click still opens `#/app`.
+- Verified headless: 390×844 — slides 1/5 fully composed, copy readable,
+  CTA taps navigate (`#/categories/all`, `#/app`); 768×900 and 1440×900
+  unchanged vs 0.15.2/0.15.3.
+- Files: `src/components/storefront/HeroCarousel.tsx`,
+  `src/risheh/views/HomeView.tsx`, `scripts/make-hero-portraits.mjs`,
+  `public/assets/img/hero/hero-1..5-mobile.webp`.
+
+## [0.15.3] — Carousel buttons fixed + app-install slide gets a real button (2026-12-03)
+
+- **fix(home): every carousel button was dead — CTAs and progress dots never
+  received their clicks.** The container took `setPointerCapture()` on every
+  `pointerdown`; Chromium then retargets the following `click` to the capture
+  target (the carousel container), so React never dispatched it to the slide
+  CTA or the dots underneath. Capture is now taken only after the pointer has
+  moved `DRAG_ACTIVATE = 10` px (`pressedRef` + `draggingRef` gate the drag),
+  which makes a plain press/tap a normal click. Verified headless (Chromium):
+  all five dots change slides, all five CTAs navigate
+  (`#/categories/all`, `#/verify`, `#/blog`, `#/about`, `#/app`), drag still
+  switches slides, right-click no longer starts a drag.
+- **feat(home): the app-install slide (bare banner) now carries a visible gold
+  CTA pill** («نصب اپلیکیشن ریشه») drawn in the banner's open copy space under
+  the baked store badges, with the same entrance animation as the copy slides.
+  The whole bare slide remains clickable. Its action changed from scrolling to
+  the homepage `#app-install` card to **navigating to the dedicated app-install
+  page `#/app`** (`target: "app"`; the unused `scrollTarget` mechanism was
+  removed from `CarouselSlide`).
+- Files: `src/components/storefront/HeroCarousel.tsx`,
+  `src/risheh/views/HomeView.tsx`.
+
+## [0.15.2] — Hero carousel redesign with hand-crafted banners (2026-12-03)
+
+- **feat(home): full-colour painted banners replace the washed-out slides.**
+  The five carousel slides now use purpose-crafted banners
+  (`public/assets/img/hero/hero-1..5.webp`, converted from the supplied PNGs
+  1672×941 → 1600×901 WebP q82, 2.3 MB → 153–200 KB each). Subject sits on
+  the banner's left, Persian copy occupies the open dark-teal right side.
+  Gradients were lightened so the artwork stays vibrant (old slides dimmed
+  images to 35–55% opacity); the slide-1 framed-artwork duplicate was removed.
+- **feat(home): Ken Burns + staggered copy entrance.** The active banner
+  slowly zooms (`.hero-kenburns`, 8.5 s) and the kicker/headline/desc/CTA
+  rise in with delays (`.hero-rise-1..4`, keyed remount per active slide).
+  Both are neutralised by the existing global `prefers-reduced-motion` rule.
+- **feat(home): `bare` banner slides.** `CarouselSlide.bare` renders no React
+  copy overlay — used by the app-install slide whose banner carries its own
+  baked-in Persian copy + store badges (no text duplication). The whole bare
+  slide is one keyboard-reachable button (scrolls to `#app-install`); below
+  `lg` the image anchors to `object-right` so the baked text never clips.
+- Delivery for the client: `risheh-carousel-update.zip` — hero images folder +
+  replacement files (`HeroCarousel.tsx`, `HomeView.tsx`) + CSS append snippet,
+  verified on desktop and 390 px mobile.
+
+## [0.15.1] — CI & Vercel fix: Postgres schema swap before migrate deploy / docker build / vercel-build (2026-12-03)
 
 - **fix(ci): P1012 "the URL must start with the protocol `file:`".** The repo
-  ships the SQLite (sandbox) schema as `prisma/schema.prisma`, but the GitHub
-  Actions "Lint & build" job connects with a `postgresql://` `DATABASE_URL` —
-  `prisma generate` succeeded (it needs no URL) while `prisma migrate deploy`
-  failed schema validation. The Prisma step now first switches to the
-  production schema (`cp prisma/schema.postgres.prisma prisma/schema.prisma`,
-  exactly the documented deploy procedure in `docs/DEPLOY-POSTGRES-FA.md`)
-  before `prisma generate` + `prisma migrate deploy`. Same guard added to the
-  Dockerfile builder stage, so the GHCR image also carries a postgres client
-  (its entrypoint runs `migrate deploy` at boot). Local/sandbox runs are
-  unaffected (they keep the SQLite schema + `file:` URL).
+  ships the SQLite (sandbox) schema as `prisma/schema.prisma`, but both the
+  GitHub Actions "Lint & build" job and the Vercel build (`vercel-build`)
+  connect with a `postgresql://` `DATABASE_URL` — `prisma generate` succeeded
+  (it needs no URL) while `prisma migrate deploy` failed schema validation.
+  The schema is now switched to the production Postgres edition
+  (`cp prisma/schema.postgres.prisma prisma/schema.prisma`, the documented
+  procedure in `docs/DEPLOY-POSTGRES-FA.md`) before generate/migrate in all
+  three production paths: the CI Prisma step, the `vercel-build` npm script,
+  and the Dockerfile builder stage (so the GHCR image also carries a postgres
+  client — its entrypoint runs `migrate deploy` at boot). Local/sandbox runs
+  are unaffected (they keep the SQLite schema + `file:` URL).
   Verified: `prisma validate --schema prisma/schema.postgres.prisma` passes
   with a postgres URL; the sqlite schema + postgres URL reproduces P1012.
 

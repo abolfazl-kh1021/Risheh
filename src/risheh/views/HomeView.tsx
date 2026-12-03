@@ -36,9 +36,15 @@ const FEATURED: Array<{ slug: string; rating: string; title: string; img: string
 ];
 
 /**
- * Carousel slides — every slide promotes a different section of the site and
- * carries its own image (main store, authenticity verification, blog,
- * about/ateliers, app install).
+ * Carousel slides — hand-crafted banners from `public/assets/img/hero/`.
+ * Every landscape banner is painted with its subject on the LEFT and an open
+ * dark-teal space on the RIGHT where the Persian (RTL) copy sits. Each slide
+ * also carries a phone-portrait crop (`hero-N-mobile.webp`) that <picture>
+ * swaps in below the `sm` breakpoint, so phones see the subject full-frame
+ * with the copy bottom-anchored instead of a cramped horizontal sliver. The
+ * app-install banner carries its own baked-in copy — bare (no text overlay)
+ * from sm up, but on phones the React copy overlay fills in. Every slide's
+ * `target` is a real route — the CTAs navigate.
  */
 const SLIDES: CarouselSlide[] = [
   {
@@ -48,7 +54,8 @@ const SLIDES: CarouselSlide[] = [
     titleWhite: "در دستان شما",
     desc: "خرید و فروش آثار هنری و صنایع دستی اصیل ایرانی به صورت مستقیم از برجسته‌ترین استادکاران و هنرمندان",
     cta: "مشاهده محصولات",
-    img: HOME_IMG.Ua97b0e9f,
+    img: "/assets/img/hero/hero-1.webp",
+    imgPortrait: "/assets/img/hero/hero-1-mobile.webp",
     target: "categories/all",
   },
   {
@@ -58,7 +65,8 @@ const SLIDES: CarouselSlide[] = [
     titleWhite: "قابل استعلام",
     desc: "هر اثر با هولوگرام و شناسنامه دیجیتال عرضه می‌شود؛ کد شناسنامه را وارد کنید و اصالت آن را همین حالا استعلام بگیرید.",
     cta: "استعلام اصالت اثر",
-    img: "/assets/img/img_ca1d96390021.webp",
+    img: "/assets/img/hero/hero-2.webp",
+    imgPortrait: "/assets/img/hero/hero-2-mobile.webp",
     target: "verify",
   },
   {
@@ -68,7 +76,8 @@ const SLIDES: CarouselSlide[] = [
     titleWhite: "آشنا شوید",
     desc: "از فلسفه رنگ فیروزه‌ای سفال لالجین تا راز گره‌های فرش عشایری؛ مقالات تخصصی ریشه شما را با روح هنر ایرانی همراه می‌کند.",
     cta: "مطالعه وبلاگ",
-    img: "/assets/img/img_ba422ffe1783.webp",
+    img: "/assets/img/hero/hero-3.webp",
+    imgPortrait: "/assets/img/hero/hero-3-mobile.webp",
     target: "blog",
   },
   {
@@ -78,7 +87,8 @@ const SLIDES: CarouselSlide[] = [
     titleWhite: "اصیل ایران",
     desc: "با مکتب‌های نام‌آور اصفهان، یزد، تبریز و شیراز آشنا شوید؛ استادکارانی که هر اثر را با امضای خود و مهر اصالت عرضه می‌کنند.",
     cta: "آشنایی با ریشه",
-    img: "/assets/img/img_08307b5171ff.webp",
+    img: "/assets/img/hero/hero-4.webp",
+    imgPortrait: "/assets/img/hero/hero-4-mobile.webp",
     target: "about",
   },
   {
@@ -87,9 +97,11 @@ const SLIDES: CarouselSlide[] = [
     titleGold: "گنجینه ریشه،",
     titleWhite: "در جیب شما",
     desc: "با نصب اپ ریشه، سریع‌تر بخرید، از تخفیف‌ها زودتر باخبر شوید و حتی بدون اینترنت آثار بازدیدشده را مرور کنید.",
-    cta: "نصب اپلیکیشن",
-    img: "/assets/img/dl_af6f95412a.webp",
-    scrollTarget: "app-install",
+    cta: "نصب اپلیکیشن ریشه",
+    img: "/assets/img/hero/hero-5.webp",
+    imgPortrait: "/assets/img/hero/hero-5-mobile.webp",
+    bare: true, // landscape banner carries its own baked copy + store badges
+    target: "app", // «صفحه نصب برنامه» — the dedicated download page (#/app)
   },
 ];
 
