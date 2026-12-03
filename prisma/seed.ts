@@ -5,6 +5,8 @@
  */
 import { PrismaClient } from "@prisma/client";
 import { scryptSync, randomBytes } from "crypto";
+import { copyFileSync, existsSync, mkdirSync } from "fs";
+import path from "path";
 import catalog from "./seed-data/catalog.json";
 import assetMap from "./seed-data/asset_map.json";
 
@@ -19,6 +21,19 @@ function img(url: string | undefined): string {
 
 function localImg(name: string): string {
   return `/assets/img/${name}`;
+}
+
+/**
+ * Private 3D storage (demo local adapter): GLB binaries live OUTSIDE the web
+ * root in storage/3d-models and are served only via the status-checked API
+ * route. Production deployments swap this for an object-storage adapter
+ * (docs/3D_SETUP_FA.md) — the DB only ever stores the key.
+ */
+const MODEL_STORAGE_ROOT = path.join(process.cwd(), "storage", "3d-models");
+function copyTo3dStorage(src: string, filename: string): string {
+  mkdirSync(MODEL_STORAGE_ROOT, { recursive: true });
+  copyFileSync(src, path.join(MODEL_STORAGE_ROOT, filename));
+  return filename; // storage key
 }
 
 const PWD_HASH = (_salt: string, pass: string) => {
@@ -486,11 +501,14 @@ async function main() {
   }
 
   // ---------------- Subscription plans (admin model) ----------------
-  // Ladder: Free (5 artworks/month) → Bronze → Silver → Gold.
+  // Ladder ordered free → gold (`order` field). Plans are SELLER-ONLY:
+  // buyers never see or buy them; workshops purchase/upgrade directly from
+  // their dashboard (demo gateway) and the admin edits every row + features.
   // The former «پیشکسوتان و گنجینه ملی» plan has been removed by product decision.
   const plans = [
     {
       id: "free",
+      order: 0,
       title: "پلن رایگان",
       tag: "شروع بدون هزینه",
       price: 0,
@@ -503,10 +521,12 @@ async function main() {
         "شناسنامه اصالت دیجیتال برای آثار منتشرشده",
         "غرفه عمومی در گنجینه ریشه",
         "پشتیبانی تیکتی استاندارد",
+        "دریافت اعلان سفارش‌ها در داشبورد کارگاه",
       ],
     },
     {
       id: "bronze",
+      order: 1,
       title: "پلن برنزی (۳ ماهه)",
       tag: "پایه و نوپا",
       price: 1500000,
@@ -516,13 +536,16 @@ async function main() {
       discount: "بدون تخفیف",
       features: [
         "بارگذاری تا ۱۰ اثر در غرفه",
-        "شناسه تایید هویت و اصالت مقدماتی",
-        "پشتیبانی تیکتی استاندارد",
+        "نشان برنزی کارگاه تاییدشده",
         "شرکت در کمپین‌های مناسبتی ریشه",
+        "ساخت کد تخفیف اختصاصی غرفه",
+        "پشتیبانی تیکتی ۴۸ ساعته",
+        "گزارش فروش ماهانه داشبورد",
       ],
     },
     {
       id: "silver",
+      order: 2,
       title: "پلن نقره‌ای (۶ ماهه)",
       tag: "۱۰٪ تخفیف تمدید",
       price: 2700000,
@@ -532,13 +555,17 @@ async function main() {
       discount: "۱۰٪ تخفیف دوره‌ای",
       features: [
         "بارگذاری تا ۳۰ اثر برگزیده",
-        "نشان نقره‌ای کارگاه تاییدشده میراث",
-        "اولویت متوسط در فهرست جستجو",
+        "نشان نقره‌ای کارگاه میراث",
+        "مدل سه‌بعدی ۳۶۰ درجه برای آثار منتخب (استودیوی ریشه)",
+        "اولویت متوسط در نتایج جستجو",
+        "نمایش آثار در ویترین‌های مناسبتی",
         "دسترسی به کدهای تخفیف ویژه استادکاران",
+        "پاسخ‌گویی پشتیبانی زیر ۱۲ ساعت",
       ],
     },
     {
       id: "gold",
+      order: 3,
       title: "پلن طلایی سالانه (۱۲ ماهه)",
       tag: "۲۰٪ تخفیف ویژه سالانه",
       price: 4800000,
@@ -548,10 +575,10 @@ async function main() {
       discount: "۲۰٪ تخفیف سالانه",
       features: [
         "بارگذاری نامحدود آثار هنری",
-        "نمایش آثار در ویترین اختصاصی صفحه نخست ریشه",
-        "صفحه اختصاصی کاتالوگ با دامنه",
-        "معرفی در صفحه نخست و ویترین ریشه",
-        "اولویت نخست پیشنهاد به خریداران",
+        "مدل سه‌بعدی ۳۶۰ درجه برای همه آثار (استودیوی ریشه)",
+        "نمایش در ویترین اختصاصی صفحه نخست ریشه",
+        "صفحه اختصاصی کاتالوگ با دامنه اختصاصی",
+        "اولویت نخست پیشنهاد اثر به خریداران",
         "پشتیبانی VIP و ارزیاب اختصاصی",
       ],
       highlight: true,
@@ -992,6 +1019,107 @@ async function main() {
       },
     ],
   });
+
+  // ---------------- Plan purchases (seller-only, demo gateway) ----------------
+  // Plans are bought by workshops from their own dashboard; the ledger gets
+  // the matching SUBSCRIPTION debit so finance stays consistent.
+  const demoPlanPurchases: Array<{ sellerId: string; planId: string; months: number }> = [
+    { sellerId: artisan.id, planId: "gold", months: 12 },
+    { sellerId: esmaili.id, planId: "silver", months: 6 },
+  ];
+  for (const pp of demoPlanPurchases) {
+    const plan = plans.find((p) => p.id === pp.planId)!;
+    const paidAt = new Date(Date.now() - pp.months * 10 * 24 * 60 * 60 * 1000);
+    const expiresAt = new Date(paidAt.getTime() + pp.months * 30 * 24 * 60 * 60 * 1000);
+    const purchase = await db.planPurchase.create({
+      data: {
+        sellerId: pp.sellerId,
+        planId: pp.planId,
+        amount: plan.price,
+        status: "ACTIVE",
+        method: "DEMO_GATEWAY",
+        reference: `DEMO-SUB-${randomBytes(4).toString("hex").toUpperCase()}`,
+        paidAt,
+        expiresAt,
+      },
+    });
+    await db.ledgerEntry.create({
+      data: {
+        sellerId: pp.sellerId,
+        kind: "SUBSCRIPTION",
+        amount: -plan.price,
+        status: "CLEARED",
+        detail: `خرید ${plan.title} (درگاه نمایشی) — شناسه تراکنش ${purchase.id}`,
+      },
+    });
+  }
+
+  // ---------------- Demo 3D models (Risheh 3D Studio) ----------------
+  // Two GLBs generated offline by python/risheh_3d (Trimesh) from the
+  // products' real photos: one PUBLISHED (visible on the product page) and
+  // one READY_FOR_REVIEW so the admin workflow is demonstrable.
+  // GLB binaries are copied into the private storage dir (storage/3d-models)
+  // and are served ONLY through the status-checked API route.
+  const SEED_3D = [
+    {
+      file: "demo-framed-monajat.glb",
+      slug: "calligraphy-5", // مرقع مناجات‌نامه — gold-plan artisan
+      productType: "FRAMED_ARTWORK",
+      status: "PUBLISHED",
+      w: 42, h: 60, d: 4.2, // cm
+      report: {
+        meshes: 8,
+        faces: 424,
+        vertices: 259,
+        textures: 4,
+        generator: "risheh_3d.framed_artwork",
+        note: "قاب چندوجهی با پنل اثر، قاب پخ‌دار، پشت‌بند و مدالیون مرکزی",
+      },
+    },
+    {
+      file: "demo-textile-shikargah.glb",
+      slug: "shikargah-silk-qashqai", // فرش شکارگاه — gold-plan artisan
+      productType: "TEXTILE",
+      status: "READY_FOR_REVIEW",
+      w: 180, h: 120, d: 1.4,
+      report: {
+        meshes: 1,
+        faces: 12,
+        vertices: 8,
+        textures: 1,
+        generator: "risheh_3d.textile",
+        note: "صفحه نازک سه‌بعدی با ضخامت واقعی و بافت فرش به‌صورت تکسچر",
+      },
+    },
+  ] as const;
+  for (const m of SEED_3D) {
+    const product = await db.artwork.findFirst({ where: { slug: m.slug } });
+    if (!product) continue;
+    const src = path.join(__dirname, "seed-assets", m.file);
+    if (!existsSync(src)) {
+      console.warn(`  [3d] seed asset missing, skipped: ${m.file}`);
+      continue;
+    }
+    const storeKey = copyTo3dStorage(src, m.file);
+    await db.product3DModel.create({
+      data: {
+        productId: product.id,
+        modelUrl: storeKey,
+        generationMethod: "PROCEDURAL",
+        productType: m.productType,
+        status: m.status,
+        width: m.w,
+        height: m.h,
+        depth: m.d,
+        params: JSON.stringify({ source: "seed", generator: m.report.generator }),
+        metadata: JSON.stringify(m.report),
+        version: 1,
+        adminNotes: "مدل نمایشی تولیدشده توسط بسته risheh_3d (تریمش) از عکس اصلی محصول.",
+        approvedAt: m.status === "PUBLISHED" ? new Date() : null,
+        publishedAt: m.status === "PUBLISHED" ? new Date() : null,
+      },
+    });
+  }
 
   const counts = {
     users: await db.user.count(),

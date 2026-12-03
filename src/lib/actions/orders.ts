@@ -32,19 +32,18 @@ import type { ActionResult } from "@/lib/actions/auth";
  */
 
 const SHIPPING_METHODS: Record<string, number> = {
-  free: 0, // ارسال رایگان بیمه‌شده ریشه — gated (first purchase or plan holder, feature 6)
+  free: 0, // ارسال رایگان بیمه‌شده ریشه — one-time first-purchase incentive only
   tipax: 75000, // ارسال سریع تیپاکس سراسری
 };
 
 /**
- * Feature 6 — «ارسال رایگان بیمه‌شده ریشه» is NOT for everyone:
- * eligible ONLY on the buyer's first successful purchase from Risheh
- * OR while the account holds any membership plan. Everyone else must
+ * Feature 6 — «ارسال رایگان بیمه‌شده ریشه» is a ONE-TIME welcome gift:
+ * eligible ONLY on the buyer's very first successful purchase from Risheh.
+ * Membership plans have nothing to do with it (plans are seller-only and
+ * never grant buyer shipping perks). After the first purchase everyone must
  * pick a paid shipping method (the option is removed from their UI too).
  */
 async function freeShippingEligible(userId: string): Promise<boolean> {
-  const u = await db.user.findUnique({ where: { id: userId }, select: { planId: true } });
-  if (u?.planId) return true;
   const paidOrders = await db.order.count({
     where: { buyerId: userId, status: { in: ["PAID", "PREPARING", "SHIPPED", "DELIVERED"] } },
   });
@@ -149,15 +148,15 @@ export async function createOrderAction(
   const authority = `DEMO-${randomBytes(12).toString("hex")}`;
 
   // Feature 6 (server-side enforcement): the FREE insured shipping method is
-  // validated against the same eligibility rule as the UI — first purchase or
-  // plan holder. An ineligible request can never sneak a zero shipping cost.
+  // validated against the same eligibility rule as the UI — the buyer's very
+  // first purchase only. An ineligible request can never sneak a zero cost.
   if (parsed.data.shippingMethod === "free") {
     const eligible = await freeShippingEligible(user.id);
     if (!eligible) {
       return {
         ok: false,
         error:
-          "ارسال رایگان بیمه‌شده ریشه ویژه نخستین خرید شما یا اعضای پلن است؛ لطفاً یکی از شیوه‌های ارسال دیگر را انتخاب کنید.",
+          "ارسال رایگان بیمه‌شده ریشه هدیه یک‌باره برای نخستین خرید شماست؛ لطفاً یکی از شیوه‌های ارسال دیگر را انتخاب کنید.",
       };
     }
   }

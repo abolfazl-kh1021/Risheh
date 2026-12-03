@@ -44,6 +44,7 @@ model User {
   labRequests   LabRequest[]
   sessions      Session[]
   discountRedemptions DiscountRedemption[]
+  planPurchases PlanPurchase[]
 
   @@map("users")
 }
@@ -111,6 +112,7 @@ model Artwork {
   labRequests     LabRequest[]
   discountLinks   DiscountArtwork[]
   certificates    OwnershipCertificate[]
+  models3d        Product3DModel[]
 
   @@index([sellerId])
   @@index([categoryId])
@@ -396,8 +398,13 @@ model ContactMessage {
 
 // ============ Artisan subscriptions (admin model) ============
 
+/**
+ * Seller membership plans (پلن‌های فروشندگان) — NEVER sold to buyers.
+ * The ladder is ordered from Free (order 0) to Gold (order 3) and every row
+ * is editable by the admin (title, price, limits, feature list…).
+ */
 model SubscriptionPlan {
-  id        String  @id // bronze | silver | gold | national
+  id        String  @id // free | bronze | silver | gold
   title     String
   tag       String?
   price     Int
@@ -407,8 +414,75 @@ model SubscriptionPlan {
   discount  String
   features  String  @default("[]") // JSON
   highlight Boolean @default(false)
+  order     Int     @default(0) // ladder position: free=0 … gold=3
+
+  purchases PlanPurchase[]
 
   @@map("subscription_plans")
+}
+
+/**
+ * A workshop's plan purchase/activation record (demo gateway).
+ * Buying a plan is a seller-dashboard action only; the row keeps the
+ * financial trail (ledger SUBSCRIPTION entry references purchaseId).
+ */
+model PlanPurchase {
+  id          String    @id @default(cuid())
+  sellerId    String
+  seller      User      @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  planId      String
+  plan        SubscriptionPlan @relation(fields: [planId], references: [id])
+  amount      Int // Toman at purchase time (snapshot of plan.price)
+  status      String    @default("PENDING") // PENDING | ACTIVE | FAILED | CANCELLED
+  method      String    @default("DEMO_GATEWAY") // demo adapter — clearly labeled simulation
+  reference   String?   // demo gateway ref number
+  paidAt      DateTime?
+  expiresAt   DateTime? // plan duration: bronze 3 / silver 6 / gold 12 months
+  createdAt   DateTime  @default(now())
+
+  @@index([sellerId])
+  @@index([planId])
+  @@map("plan_purchases")
+}
+
+/**
+ * Procedural 3D model (360° view) of one artwork — Risheh 3D Studio.
+ * Lifecycle: PENDING → (upload GLB) → READY_FOR_REVIEW → APPROVED →
+ * PUBLISHED (only approved models can be published). REJECTED/FAILED keep
+ * their report. GLB binaries live in the private storage adapter (never
+ * inside PostgreSQL and never served for non-PUBLISHED rows).
+ */
+model Product3DModel {
+  id               String    @id @default(cuid())
+  productId        String
+  product          Artwork   @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  modelUrl         String?   // storage key of the GLB (served via /api/3d-models/[id]/file)
+  previewUrl       String?   // optional poster image
+
+  generationMethod String    @default("PROCEDURAL") // PROCEDURAL | IMPORTED
+  productType      String    @default("FRAMED_ARTWORK") // FRAMED_ARTWORK | FLAT_ARTWORK | DECORATIVE_PLATE | TEXTILE | POTTERY | IMPORTED
+
+  status           String    @default("PENDING") // PENDING | PROCESSING | READY_FOR_REVIEW | APPROVED | PUBLISHED | REJECTED | FAILED
+
+  width            Float?
+  height           Float?
+  depth            Float?
+  params           String?   // JSON generator parameters used by the Python package
+  metadata         String?   // JSON validation report (meshes, vertices, bounds…)
+
+  adminNotes       String?
+  rejectionReason  String?
+
+  version          Int       @default(1) // per-product revision counter
+  approvedAt       DateTime?
+  publishedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([productId])
+  @@index([status])
+  @@map("product_3d_models")
 }
 
 model MemberRequest {

@@ -14,6 +14,8 @@ import {
 import type { AppData } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AdminDiscountsSection } from "@/risheh/views/AdminDiscountsSection";
+import { AdminPlansSection } from "@/risheh/views/AdminPlansSection";
+import { AdminStudio3DSection } from "@/risheh/views/AdminStudio3DSection";
 import { NotificationsBar } from "@/components/layout/NotificationsBar";
 
 type Props = { data: AppData; navigate: (to: string) => void; refresh: () => void };
@@ -22,6 +24,7 @@ const SECTIONS = [
   { id: "overview", label: "پیشخوان و دید کلی", icon: "dashboard" },
   { id: "artisans", label: "مدیریت استادکاران و اعضا", icon: "group" },
   { id: "plans", label: "پلن‌ها و حق عضویت‌ها", icon: "card_membership" },
+  { id: "studio3d", label: "استودیو مدل سه‌بعدی", icon: "view_in_ar" },
   { id: "transactions", label: "تراکنش‌ها و درآمدها", icon: "payments" },
   { id: "discounts", label: "تخفیف‌ها و کدهای هدیه", icon: "sell" },
   { id: "verifications", label: "کارشناسی آثار و آزمایشگاه", icon: "how_to_reg" },
@@ -218,48 +221,9 @@ export function AdminView({ data, navigate, refresh }: Props) {
             </section>
           )}
 
-          {section === "plans" && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {admin.plans.map((p) => (
-                <div
-                  key={p.id}
-                  className={cn(
-                    "bg-surface-container-lowest rounded-2xl elevation-1 p-4 flex flex-col gap-2 border-2",
-                    p.highlight ? "border-tertiary-fixed-dim" : "border-transparent"
-                  )}
-                >
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-headline-sm text-primary font-bold">{p.title}</h3>
-                    {p.tag && (
-                      <span className="text-[10px] font-bold bg-tertiary-fixed/60 text-on-tertiary-fixed-variant rounded-full px-2.5 py-1">
-                        {p.tag}
-                      </span>
-                    )}
-                  </div>
-                  <div className="flex items-baseline gap-1">
-                    <span className="text-headline-md font-black text-primary">
-                      {p.price === 0 ? "رایگان" : faPrice(p.price)}
-                    </span>
-                    <span className="text-[11px] text-outline">
-                      {p.price === 0 ? "تومان" : `تومان / ${p.unit.replace("تومان /", "").trim()}`}
-                    </span>
-                  </div>
-                  <ul className="text-[11px] text-on-surface-variant flex flex-col gap-1">
-                    {p.features.map((f) => (
-                      <li key={f} className="flex items-center gap-1.5">
-                        <MSymbol name="check_circle" size={13} className="text-secondary shrink-0" />
-                        {f}
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="mt-auto pt-2 border-t border-outline-variant/30 text-[10px] text-outline flex justify-between">
-                    <span>{p.artworks}</span>
-                    <span>{p.support}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+          {section === "plans" && <AdminPlansSection data={data} refresh={refresh} />}
+
+          {section === "studio3d" && <AdminStudio3DSection data={data} refresh={refresh} />}
 
           {section === "transactions" && (
             <section className="bg-surface-container-lowest rounded-2xl elevation-1 p-4">

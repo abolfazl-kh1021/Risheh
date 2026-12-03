@@ -58,6 +58,8 @@ export type ArtworkDTO = {
   authenticity?: AuthenticityDTO | null;
   reviews: ReviewDTO[];
   createdAt: string;
+  /** Risheh 3D Studio — set only when a PUBLISHED 360° model exists. */
+  model3dUrl?: string;
 };
 
 export type CategoryDTO = {
@@ -216,6 +218,23 @@ export type PlanDTO = {
   discount: string;
   features: string[];
   highlight: boolean;
+  /** Ladder position: 0 = free … 3 = gold. */
+  order: number;
+};
+
+/** One workshop plan purchase/activation (demo gateway). */
+export type PlanPurchaseDTO = {
+  id: string;
+  planId: string;
+  amount: number;
+  status: string; // ACTIVE | PENDING | FAILED | CANCELLED
+  method: string;
+  reference?: string | null;
+  paidAt?: string | null;
+  expiresAt?: string | null;
+  createdAt: string;
+  /** Admin view only. */
+  sellerName?: string;
 };
 
 export type AdminTransactionDTO = {
@@ -370,7 +389,9 @@ export type AppData = {
   plan?: PlanDTO | null;
   /** Full plan ladder for the artisan plans showcase (free → gold). */
   plans?: PlanDTO[];
-  /** Feature 6 — whether this user may pick «ارسال رایگان بیمه‌شده ریشه» (first purchase or plan holder). */
+  /** This workshop's plan purchase history (plans are seller-only). */
+  planPurchases?: PlanPurchaseDTO[];
+  /** Feature 6 — whether this user may pick «ارسال رایگان بیمه‌شده ریشه» (first purchase only). */
   shippingFreeEligible?: boolean;
   // Notifications feed (loaded for ADMIN and ARTISAN sessions only)
   notifications?: NotificationDTO[];
@@ -378,6 +399,7 @@ export type AppData = {
   admin?: {
     memberRequests: MemberRequestDTO[];
     plans: PlanDTO[];
+    planPurchases: PlanPurchaseDTO[];
     transactions: AdminTransactionDTO[];
     audit: AuditLogDTO[];
     messages: ContactMessageDTO[];

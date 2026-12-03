@@ -367,8 +367,8 @@ export function CartView({ data, navigate, refresh, onStartPayment }: Props) {
                 <div className="rounded-xl bg-tertiary-fixed/30 border border-tertiary-fixed-dim/60 p-3 flex items-start gap-2 text-[11px] text-on-tertiary-fixed-variant leading-relaxed">
                   <MSymbol name="card_giftcard" size={16} className="shrink-0 mt-0.5" />
                   <span>
-                    ارسال رایگان بیمه‌شده ریشه ویژه نخستین خرید شما از ریشه یا اعضای پلن است؛ پس از نخستین
-                    خرید موفق (یا با تهیه پلن عضویت) این گزینه برای سفارش‌های بعدی شما فعال می‌شود.
+                    ارسال رایگان بیمه‌شده ریشه یک هدیه یک‌باره برای تشویق شماست و فقط برای نخستین خرید
+                    فعال می‌شود؛ در سفارش‌های بعدی لطفاً یکی از شیوه‌های ارسال دیگر را انتخاب کنید.
                   </span>
                 </div>
               )}

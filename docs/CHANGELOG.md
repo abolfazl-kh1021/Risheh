@@ -2,6 +2,113 @@
 
 All notable changes. Dates are build-session-relative (single working session).
 
+## [0.16.1] — 360° is a Gold-plan exclusive (2026-12-03)
+
+- **fix(3d): the photo-turntable «نمای ۳۶۰ درجه» button no longer appears on
+  every product.** It now renders only for artworks of GOLD-plan workshops and
+  only while no published 3D model exists (once the real model is published,
+  the volumetric viewer supersedes the photo turntable). Non-Gold products
+  never show any 360° control; the deep-zoom button spans full width alone.
+- **fix(3d): model generation eligibility tightened from Silver/Gold to
+  Gold-only.** `ADVANCED_PLAN_IDS = ["gold"]`; server error message updated;
+  admin studio picker locks every non-Gold workshop; the model URL is attached
+  in the data layer only for gold sellers (defense in depth).
+- Status: of the 54 published artworks, exactly 1 has a PUBLISHED 3D model
+  (مرقع مناجات‌نامه — Gold workshop) and 1 sits in READY_FOR_REVIEW (فرش
+  شکارگاه — Gold workshop). Models are made per-product in the admin studio;
+  nothing is auto-generated or auto-published.
+- Files: `src/risheh/views/ProductView.tsx`, `src/lib/3d/permissions.ts`,
+  `src/lib/data.ts`, `src/risheh/views/AdminStudio3DSection.tsx`, docs.
+
+## [0.16.0] — Seller-only membership ladder (buyable in-dashboard, admin-editable) + Risheh 3D Studio (2026-12-03)
+
+### 1) Membership plans are a seller-only product
+
+- **feat(plans): workshops buy/upgrade plans directly from their dashboard.**
+  New `PlanPurchase` model + `purchasePlanAction` (`src/lib/actions/plans.ts`):
+  ARTISAN-only, demo-gateway payment (clearly labeled), `PlanPurchase` row with
+  amount/reference/expiry (bronze 3 / silver 6 / gold 12 months), `user.planId`
+  switch, `SUBSCRIPTION` ledger debit, audit log, seller + admin notifications.
+  Switching (down) to the free ladder is paymentless.
+- **feat(plans): the admin owns the ladder itself.** `updatePlanAction` +
+  `AdminPlansSection`: every plan's title/tag/price/unit/limits/support/
+  discount/**feature list (one per line, ≤12)**/highlight/order editable from
+  the admin panel; workshop purchases listed with totals for finance.
+- **feat(plans): ladder order field.** `SubscriptionPlan.order` (free=0 …
+  gold=3); every plans list is ordered `order asc, price asc` — free → gold.
+- **feat(plans): richer per-tier features** (seed): bronze adds workshop
+  discount-code creation + monthly sales report; silver adds the 360° model
+  feature + occasion vitrines; gold adds 360° for all artworks + dedicated
+  catalog page. The 3D perk is visually tagged (`view_in_ar`) in both the
+  dashboard ladder and the admin editor.
+- **feat(plans): buyers explicitly excluded.** Purchase action refuses
+  non-ARTISAN roles with a clear message; the dashboard ladder is the only
+  purchase surface; admin explainer states the buyer/seller split.
+- **fix(shipping): «ارسال رایگان بیمه‌شده ریشه» is a one-time first-purchase
+  gift, nothing else.** Removed the "plan holder" clause from
+  `freeShippingEligible` (orders.ts) and `shippingFreeEligible` (data.ts);
+  CartView note and ProductView guarantee line rewritten («هدیه یک‌باره برای
+  نخستین خرید»). Plans never grant buyer shipping perks.
+- **feat(dash): purchase history table** in the workshop dashboard (plan,
+  amount, tracking ref, paid date, expiry).
+- Files: `prisma/schema*.prisma` (+db push), `prisma/seed.ts` (order field,
+  richer features, 2 demo purchases), `src/lib/actions/plans.ts` (new),
+  `src/lib/actions/orders.ts`, `src/lib/data.ts`, `src/lib/types.ts`,
+  `src/risheh/views/DashboardView.tsx` (`PlansSection`),
+  `src/risheh/views/AdminPlansSection.tsx` (new), `src/risheh/views/AdminView.tsx`,
+  `src/risheh/views/CartView.tsx`, `src/risheh/views/ProductView.tsx`.
+
+### 2) Risheh 3D Studio — procedural 360° models for Silver/Gold products
+
+- **feat(3d): offline procedural generator package** `python/risheh_3d`
+  (Trimesh + NumPy + Pillow, zero paid APIs): 6 geometry generators
+  (`framed` ★ reference reproduction with backing board, recessed textured
+  panel, extruded beveled frame bars, optional medallion; `flat`; `plate`;
+  `textile`; `pottery` lathe; `imported`), texture pipeline with aspect-safe
+  letterboxing (artwork never stretched), GLB 2.0 exporter with named nodes +
+  embedded textures + explicit PBR materials (`metallic=0` — trimesh's default
+  renders black under model-viewer), glTF-top-down UV handling, structural GLB
+  validator, CLI (`generate | validate | batch`) with failure reports and no
+  empty files. All six generators smoke-tested; framed demo: 8 meshes / 424
+  faces / 4 textures, VALID.
+- **feat(3d): Colab batch notebook** `notebooks/Risheh_3D_Studio_Colab.ipynb`
+  (install → photos → batch jobs → validate → download), free CPU runtime.
+- **feat(3d): admin studio section** `استودیو مدل سه‌بعدی` in `#/admin`
+  (`AdminStudio3DSection.tsx`): product picker locked to Silver/Gold
+  workshops, generator params + live CLI/Colab command with copy, GLB upload
+  → server-side signature+structure validation (`src/lib/3d/glb.ts`) →
+  `READY_FOR_REVIEW` (or `FAILED` + stored report), real-model preview,
+  approve → publish → unpublish lifecycle, reject with written reason, delete
+  only for rejected/failed drafts, per-product version history — published
+  versions are never overwritten or hard-deleted.
+- **feat(3d): server-enforced gating.** `src/lib/3d/permissions.ts`
+  (`checkProduct3dEligibility` — product's workshop must hold silver/gold) on
+  every admin API route; ADMIN session required on all of them (list / upload /
+  lifecycle / delete).
+- **feat(3d): private storage adapter** `src/lib/3d/storage.ts` — GLBs live in
+  `storage/3d-models/` outside the web root; served ONLY via
+  `GET /api/3d-models/[id]/file`, which re-checks status per request:
+  PUBLISHED → public, anything else → ADMIN-only (verified live: draft = 403,
+  published = 200 `model/gltf-binary`). Interface ready for object-storage
+  adapters on serverless hosts (R2 / Supabase free tiers documented).
+- **feat(3d): storefront viewer** `src/components/3d/Product3DViewer.tsx`
+  (model-viewer 4.0.0 via CDN — same runtime as the supplied reference HTML;
+  poster, loading/slow/error states, auto-rotate + reset controls, RTL) +
+  gold «نمای سه‌بعدی ۳۶۰ درجه» button on ProductView shown only when the
+  artwork carries a PUBLISHED model (`ArtworkDTO.model3dUrl` from the public
+  catalog query).
+- **feat(3d): demo models seeded** — framed model of «مرقع مناجات‌نامه»
+  (gold workshop) PUBLISHED and visible on the product page; textile model of
+  the «شکارگاه» rug left READY_FOR_REVIEW to demo the review flow. GLBs in
+  `prisma/seed-assets/`, copied into private storage by the seed.
+- **docs**: `docs/3D_ARCHITECTURE.md` (system + data model + lifecycle +
+  honesty rules + testing status) and `docs/3D_SETUP_FA.md` (Persian setup:
+  CLI, Colab, admin workflow, storage options, migrations, self-check).
+- Honest note: headless-CI Chromium (SwiftShader) cannot rasterize WebGL —
+  the canvas stays dark in sandbox screenshots; the supplied reference HTML
+  behaves identically in the same browser, so it is a sandbox artifact, not a
+  product issue (viewer reports `loaded: true`, GLB fetch 200).
+
 ## [0.15.4] — Carousel fully responsive on phones (portrait banners + bottom copy) (2026-12-03)
 
 - **fix(home): the banners were unreadable on phones.** The landscape

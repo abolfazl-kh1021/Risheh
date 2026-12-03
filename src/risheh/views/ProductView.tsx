@@ -6,6 +6,7 @@ import { ProductCard, RatingStars } from "@/components/storefront/ProductCard";
 import { ArtworkQrBadge } from "@/components/storefront/ArtworkQrBadge";
 import { DeepZoomViewer } from "@/components/storefront/DeepZoomViewer";
 import { Spin360 } from "@/components/storefront/Spin360";
+import { Product3DViewer } from "@/components/3d/Product3DViewer";
 import { CertificateCard, type CertificateData } from "@/components/storefront/CertificateCard";
 import { createReviewAction } from "@/lib/actions/cart";
 import { faDate, faNum, faPrice } from "@/lib/fa";
@@ -57,6 +58,7 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
   const [qty, setQty] = useState(1);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [spinOpen, setSpinOpen] = useState(false);
+  const [model3dOpen, setModel3dOpen] = useState(false);
 
   // review form (login required — guests can never comment)
   const [revRating, setRevRating] = useState(5);
@@ -208,18 +210,36 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
                 <MSymbol name={isFav(artwork.id) ? "favorite" : "favorite_border"} />
               </button>
             </div>
-            {/* Explore tools: 360° view + deep zoom + QR hint */}
+            {/* Explore tools — 360° is exclusive to Gold-plan workshops:
+                the real volumetric model button appears only when a published
+                model exists; the photo-turntable «نمای ۳۶۰ درجه» is the Gold
+                fallback while no model is published yet. Non-Gold products
+                never show any 360° control (server-verified in data layer). */}
             <div className="grid grid-cols-2 gap-2 mt-3">
-              <button
-                onClick={() => setSpinOpen(true)}
-                className="flex items-center justify-center gap-2 rounded-xl border border-secondary/50 bg-secondary/5 text-secondary hover:bg-secondary/10 py-2.5 text-xs font-bold transition"
-              >
-                <MSymbol name="view_in_ar" size={17} />
-                نمای ۳۶۰ درجه
-              </button>
+              {artwork.model3dUrl && (
+                <button
+                  onClick={() => setModel3dOpen(true)}
+                  className="col-span-2 flex items-center justify-center gap-2 rounded-xl bg-gradient-to-l from-tertiary-fixed to-tertiary-fixed-dim text-on-tertiary-fixed-variant hover:brightness-105 py-3 text-xs font-black transition shadow-md"
+                >
+                  <MSymbol name="view_in_ar" size={18} />
+                  نمای سه‌بعدی ۳۶۰ درجه (مدل حجمی ریشه)
+                </button>
+              )}
+              {!artwork.model3dUrl && artwork.seller.planId === "gold" && (
+                <button
+                  onClick={() => setSpinOpen(true)}
+                  className="flex items-center justify-center gap-2 rounded-xl border border-secondary/50 bg-secondary/5 text-secondary hover:bg-secondary/10 py-2.5 text-xs font-bold transition"
+                >
+                  <MSymbol name="view_in_ar" size={17} />
+                  نمای ۳۶۰ درجه
+                </button>
+              )}
               <button
                 onClick={() => setZoomOpen(true)}
-                className="flex items-center justify-center gap-2 rounded-xl border border-tertiary-fixed-dim/50 bg-tertiary-fixed/30 text-on-tertiary-fixed-variant hover:bg-tertiary-fixed/50 py-2.5 text-xs font-bold transition"
+                className={cn(
+                  "flex items-center justify-center gap-2 rounded-xl border border-tertiary-fixed-dim/50 bg-tertiary-fixed/30 text-on-tertiary-fixed-variant hover:bg-tertiary-fixed/50 py-2.5 text-xs font-bold transition",
+                  !artwork.model3dUrl && artwork.seller.planId !== "gold" && "col-span-2"
+                )}
               >
                 <MSymbol name="open_in_full" size={16} />
                 بزرگ‌نمایی تکه‌تکه
@@ -305,7 +325,7 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
               </div>
               <div className="flex items-center gap-1.5 text-xs text-secondary pt-1">
                 <MSymbol name="check_circle" size={16} />
-                بیمه سلامت کالا — ارسال رایگان بیمه‌شده ویژه نخستین خرید یا اعضای پلن ریشه
+                بیمه سلامت کالا — ارسال رایگان بیمه‌شده، هدیه یک‌باره ریشه برای نخستین خرید شما
               </div>
             </div>
 
@@ -704,7 +724,15 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
         )}
       </div>
 
-      {/* ===== 360° and deep-zoom overlays ===== */}
+      {/* ===== 3D model, 360° and deep-zoom overlays ===== */}
+      {model3dOpen && artwork.model3dUrl && (
+        <Product3DViewer
+          src={artwork.model3dUrl}
+          title={artwork.title}
+          poster={gallery[0]}
+          onClose={() => setModel3dOpen(false)}
+        />
+      )}
       {spinOpen && (
         <Spin360 images={gallery} title={artwork.title} onClose={() => setSpinOpen(false)} />
       )}

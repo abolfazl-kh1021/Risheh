@@ -186,6 +186,7 @@ export function mapPlan(p: {
   discount: string;
   features: string;
   highlight: boolean;
+  order?: number;
 }): PlanDTO {
   return {
     id: p.id,
@@ -198,6 +199,7 @@ export function mapPlan(p: {
     discount: p.discount,
     features: JSON.parse(p.features || "[]") as string[],
     highlight: p.highlight,
+    order: p.order ?? 0,
   };
 }
 
@@ -236,6 +238,29 @@ async function loadPublicCatalog(): Promise<{
   }));
 
   const artworks = artworksRaw.map(mapArtwork);
+
+  // 3D Studio — attach the published 360° model URL to artworks that have one.
+  // Only PUBLISHED models are exposed; drafts never leave the admin panel.
+  // 360° is a Gold-plan exclusive: even if an old model row exists for a
+  // non-Gold workshop's product, the URL is never attached (defense in depth;
+  // generation itself is already blocked server-side for non-Gold plans).
+  const published3d = await db.product3DModel.findMany({
+    where: { status: "PUBLISHED" },
+    select: { id: true, productId: true },
+    orderBy: { publishedAt: "desc" },
+  });
+  const model3dByProduct = new Map<string, string>();
+  for (const m of published3d) {
+    if (!model3dByProduct.has(m.productId)) {
+      model3dByProduct.set(m.productId, `/api/3d-models/${m.id}/file`);
+    }
+  }
+  for (const a of artworks) {
+    if (a.seller.planId !== "gold") continue;
+    const url = model3dByProduct.get(a.id);
+    if (url) a.model3dUrl = url;
+  }
+
   const posts: BlogPostDTO[] = postsRaw.map((p) => ({
     id: p.id,
     slug: p.slug,
@@ -314,21 +339,23 @@ export async function loadAppData(): Promise<AppData> {
         orderBy: { createdAt: "desc" },
       }),
       db.favorite.findMany({ where: { userId: user.id }, select: { artworkId: true } }),
-      // Feature 6: «ارسال رایگان بیمه‌شده ریشه» is for the FIRST purchase or plan holders.
+      // Feature 6: «ارسال رایگان بیمه‌شده ریشه» is for the FIRST purchase only.
       db.order.count({
         where: { buyerId: user.id, status: { in: ["PAID", "PREPARING", "SHIPPED", "DELIVERED"] } },
       }),
     ]);
     data.myOrders = orders.map(mapOrder);
     data.favorites = favs.map((f) => f.artworkId);
-    data.shippingFreeEligible = paidOrderCount === 0 || !!user.planId;
+    // Feature 6: «ارسال رایگان بیمه‌شده ریشه» is a one-time gift for the
+    // buyer's FIRST purchase only — membership plans never grant it.
+    data.shippingFreeEligible = paidOrderCount === 0;
   } else {
     data.shippingFreeEligible = false;
   }
 
   if (user && user.role === "ARTISAN") {
     // All seller-scope reads run concurrently (previously 6 sequential awaits).
-    const [mine, sellerOrders, ledger, settlements, labs, planRow, plansAll, sellerNotifs] = await Promise.all([
+    const [mine, sellerOrders, ledger, settlements, labs, planRow, plansAll, myPlanPurchases, sellerNotifs] = await Promise.all([
       db.artwork.findMany({
         where: { sellerId: user.id },
         include: {
@@ -359,7 +386,14 @@ export async function loadAppData(): Promise<AppData> {
       user.planId
         ? db.subscriptionPlan.findUnique({ where: { id: user.planId } })
         : Promise.resolve(null),
-      db.subscriptionPlan.findMany({ orderBy: { price: "asc" } }),
+      // Plan ladder (free → gold) for the workshop's own dashboard.
+      db.subscriptionPlan.findMany({ orderBy: [{ order: "asc" }, { price: "asc" }] }),
+      // This workshop's purchase history (plans are seller-only).
+      db.planPurchase.findMany({
+        where: { sellerId: user.id },
+        orderBy: { createdAt: "desc" },
+        take: 12,
+      }),
       db.notification.findMany({
         where: { audience: "SELLER", sellerId: user.id },
         orderBy: { createdAt: "desc" },
@@ -403,13 +437,24 @@ export async function loadAppData(): Promise<AppData> {
     data.plan = planRow ? mapPlan(planRow) : null;
     // Feature 1: full plan ladder (free → gold) for the artisan dashboard showcase.
     data.plans = plansAll.map(mapPlan);
+    data.planPurchases = myPlanPurchases.map((pp) => ({
+      id: pp.id,
+      planId: pp.planId,
+      amount: pp.amount,
+      status: pp.status,
+      method: pp.method,
+      reference: pp.reference,
+      paidAt: pp.paidAt ? pp.paidAt.toISOString() : null,
+      expiresAt: pp.expiresAt ? pp.expiresAt.toISOString() : null,
+      createdAt: pp.createdAt.toISOString(),
+    }));
   }
 
   if (user && user.role === "ADMIN") {
-    const [members, plansRaw, txns, audit, messages, labQueue, userCount, artworkCount, orderCount, pendingMembers, pendingArtworks, allSettlements, shopOrders, adminNotifs] =
+    const [members, plansRaw, txns, audit, messages, labQueue, userCount, artworkCount, orderCount, pendingMembers, pendingArtworks, allSettlements, shopOrders, adminNotifs, planPurchasesRaw] =
       await Promise.all([
         db.memberRequest.findMany({ include: { user: true }, orderBy: { createdAt: "desc" } }),
-        db.subscriptionPlan.findMany(),
+        db.subscriptionPlan.findMany({ orderBy: [{ order: "asc" }, { price: "asc" }] }),
         db.ledgerEntry.findMany({ orderBy: { createdAt: "desc" }, take: 40 }),
         db.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 40 }),
         db.contactMessage.findMany({ orderBy: { createdAt: "desc" }, take: 40 }),
@@ -440,6 +485,12 @@ export async function loadAppData(): Promise<AppData> {
           orderBy: { createdAt: "desc" },
           take: 30,
         }),
+        // Workshop plan purchases (seller-only ladder) with buyer names.
+        db.planPurchase.findMany({
+          include: { seller: { select: { name: true, shopTitle: true } } },
+          orderBy: { createdAt: "desc" },
+          take: 30,
+        }),
       ]);
 
     data.notifications = adminNotifs.map(mapNotification);
@@ -465,6 +516,18 @@ export async function loadAppData(): Promise<AppData> {
         userContact: m.user.phone ?? m.user.email ?? "—",
       })),
       plans: plansRaw.map(mapPlan),
+      planPurchases: planPurchasesRaw.map((pp) => ({
+        id: pp.id,
+        planId: pp.planId,
+        amount: pp.amount,
+        status: pp.status,
+        method: pp.method,
+        reference: pp.reference,
+        paidAt: pp.paidAt ? pp.paidAt.toISOString() : null,
+        expiresAt: pp.expiresAt ? pp.expiresAt.toISOString() : null,
+        createdAt: pp.createdAt.toISOString(),
+        sellerName: pp.seller.shopTitle ?? pp.seller.name,
+      })),
       transactions: txns.map((t) => ({
         id: t.id,
         actor: "—",
