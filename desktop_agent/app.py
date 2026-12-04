@@ -30,6 +30,7 @@ class RishehImageStudioApp:
         self.worker_thread: threading.Thread | None = None
         self.agent_id = ""
         self.selected_model = "u2net"
+        self.closing = False
 
         stored = config_store.load_config()
         self.agent_id = str(stored.get("agent_id") or "")
@@ -298,9 +299,23 @@ class RishehImageStudioApp:
             heartbeat_thread.join(timeout=2)
 
     def _on_close(self) -> None:
-        self.stop_event.set()
-        self.pause_event.clear()
+        if self.closing:
+            return
+        if self.worker_thread and self.worker_thread.is_alive():
+            self.closing = True
+            self.stop_event.set()
+            self.pause_event.clear()
+            self.emit("status", "پس از پایان تصویر جاری، برنامه بسته می‌شود…")
+            self.log("بستن برنامه درخواست شد؛ منتظر تعیین تکلیف تصویر جاری می‌مانیم.")
+            self.root.after(500, self._finish_close)
+            return
         self.root.destroy()
+
+    def _finish_close(self) -> None:
+        if self.worker_thread and self.worker_thread.is_alive():
+            self.root.after(500, self._finish_close)
+        else:
+            self.root.destroy()
 
 
 def main() -> None:
