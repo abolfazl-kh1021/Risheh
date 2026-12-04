@@ -57,8 +57,15 @@ async function pushWithTcpRedis(payload: string): Promise<void> {
   }
 }
 
-export async function enqueueImageProcessing(assetId: string): Promise<void> {
-  const payload = JSON.stringify({ assetId, attempts: 0, queuedAt: new Date().toISOString() });
+export async function enqueueImageProcessing(asset: { id: string; originalKey: string; processedKey: string; contentType: string }): Promise<void> {
+  const payload = JSON.stringify({
+    assetId: asset.id,
+    originalKey: asset.originalKey,
+    processedKey: asset.processedKey,
+    contentType: asset.contentType,
+    attempts: 0,
+    queuedAt: new Date().toISOString(),
+  });
   const restUrl = process.env.REDIS_REST_URL;
   const restToken = process.env.REDIS_REST_TOKEN;
   if (restUrl && restToken) {
