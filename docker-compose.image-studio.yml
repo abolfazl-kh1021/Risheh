@@ -1,22 +1,39 @@
-# Optional overlay for local/self-hosted AI product-photo processing.
-# Start with: docker compose -f docker-compose.yml -f docker-compose.image-studio.yml up --build
+# Local reference deployment for the asynchronous image pipeline.
+# Configure the R2 variables and IMAGE_STUDIO_TOKEN in .env before starting.
 services:
   web:
     environment:
-      IMAGE_STUDIO_URL: http://image-studio:8000
-      IMAGE_STUDIO_TOKEN: ${IMAGE_STUDIO_TOKEN:?Set IMAGE_STUDIO_TOKEN in your .env file}
+      REDIS_URL: redis://redis:6379/0
+      IMAGE_STUDIO_TOKEN: ${IMAGE_STUDIO_TOKEN:?Set IMAGE_STUDIO_TOKEN in .env}
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:?Set R2_ACCOUNT_ID in .env}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:?Set R2_BUCKET_NAME in .env}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?Set R2_ACCESS_KEY_ID in .env}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?Set R2_SECRET_ACCESS_KEY in .env}
+      R2_ENDPOINT_URL: ${R2_ENDPOINT_URL:-}
     depends_on:
       db:
         condition: service_healthy
-      image-studio:
+      redis:
         condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - risheh-image-redis:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
 
   image-studio:
     build:
       context: .
       dockerfile: python/image_studio/Dockerfile
     environment:
-      IMAGE_STUDIO_TOKEN: ${IMAGE_STUDIO_TOKEN:?Set IMAGE_STUDIO_TOKEN in your .env file}
+      IMAGE_STUDIO_TOKEN: ${IMAGE_STUDIO_TOKEN:?Set IMAGE_STUDIO_TOKEN in .env}
       U2NET_HOME: /models
     volumes:
       - risheh-image-models:/models
@@ -30,5 +47,30 @@ services:
       retries: 5
       start_period: 60s
 
+  image-worker:
+    build:
+      context: .
+      dockerfile: python/image_studio/Dockerfile
+    command: ["python", "worker.py"]
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      IMAGE_STUDIO_URL: http://image-studio:8000
+      IMAGE_STUDIO_TOKEN: ${IMAGE_STUDIO_TOKEN:?Set IMAGE_STUDIO_TOKEN in .env}
+      APP_BASE_URL: http://web:3000
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:?Set R2_ACCOUNT_ID in .env}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:?Set R2_BUCKET_NAME in .env}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:?Set R2_ACCESS_KEY_ID in .env}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:?Set R2_SECRET_ACCESS_KEY in .env}
+      R2_ENDPOINT_URL: ${R2_ENDPOINT_URL:-}
+    depends_on:
+      redis:
+        condition: service_healthy
+      image-studio:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   risheh-image-models:
+  risheh-image-redis:
