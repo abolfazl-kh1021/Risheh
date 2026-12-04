@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { enqueueImageProcessing } from "@/lib/image-studio/queue";
-import { presignR2Url } from "@/lib/image-studio/storage";
+import { assertPrivateImageKitImage, fetchImageKitFileDetails } from "@/lib/image-studio/imagekit";
 
 export const runtime = "nodejs";
 
-export async function POST(_req: NextRequest, context: { params: Promise<{ id: string }> }) {
+const EXT_BY_MIME: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+
+export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user || (user.role !== "ARTISAN" && user.role !== "ADMIN")) {
     return NextResponse.json({ ok: false, error: "دسترسی لازم است." }, { status: 403 });
@@ -20,42 +25,45 @@ export async function POST(_req: NextRequest, context: { params: Promise<{ id: s
     return NextResponse.json({ ok: true, status: asset.status, imagePath: "/api/image-studio/assets/" + id + "/image" });
   }
 
-  try {
-    const head = await fetch(presignR2Url("HEAD", asset.originalKey, 120), { method: "HEAD", cache: "no-store" });
-    if (!head.ok) return NextResponse.json({ ok: false, error: "فایل هنوز به‌طور کامل به فضای ذخیره‌سازی نرسیده است." }, { status: 409 });
-    const actualSize = Number(head.headers.get("content-length") || 0);
-    if (!actualSize || actualSize > 15 * 1024 * 1024) {
-      return NextResponse.json({ ok: false, error: "حجم تصویر معتبر نیست." }, { status: 413 });
-    }
+  let body: { fileId?: string };
+  try { body = await req.json(); } catch { return NextResponse.json({ ok: false, error: "درخواست نامعتبر است." }, { status: 400 }); }
+  if (!body.fileId) return NextResponse.json({ ok: false, error: "شناسه فایل آپلودشده به ImageKit ارسال نشده است." }, { status: 400 });
 
-    // Atomically claim the UPLOADING asset so two concurrent completion
-    // callbacks cannot enqueue the same image twice.
-    const claimed = await db.imageStudioAsset.updateMany({
-      where: { id, status: "UPLOADING" },
-      data: { status: "QUEUED", originalBytes: actualSize, errorMessage: null },
+  const ext = EXT_BY_MIME[asset.contentType];
+  if (!ext) return NextResponse.json({ ok: false, error: "نوع فایل ذخیره‌شده معتبر نیست." }, { status: 415 });
+  const expectedFolder = "/risheh/originals/" + asset.uploaderId;
+  const expectedPath = expectedFolder + "/" + id + "-original." + ext;
+
+  try {
+    const details = await fetchImageKitFileDetails(body.fileId);
+    const verified = assertPrivateImageKitImage(details, expectedFolder);
+    if (verified.filePath !== expectedPath) {
+      return NextResponse.json({ ok: false, error: "مسیر فایل در ImageKit با این درخواست مطابقت ندارد." }, { status: 422 });
+    }
+    const updated = await db.imageStudioAsset.updateMany({
+      where: { id, uploaderId: user.id, status: "UPLOADING" },
+      data: {
+        originalFileId: verified.fileId,
+        originalFilePath: verified.filePath,
+        originalBytes: verified.size,
+        status: "QUEUED",
+        errorMessage: null,
+      },
     });
-    if (claimed.count === 0) {
+    if (updated.count !== 1) {
       const current = await db.imageStudioAsset.findUnique({ where: { id }, select: { status: true } });
       return NextResponse.json({ ok: true, status: current?.status || "QUEUED" });
     }
-    try {
-      if (!asset.processedKey) throw new Error("Processed image key is missing.");
-      await enqueueImageProcessing({
-        id: asset.id,
-        originalKey: asset.originalKey,
-        processedKey: asset.processedKey,
-        contentType: asset.contentType,
-      });
-    } catch (queueError) {
-      await db.imageStudioAsset.updateMany({
-        where: { id, status: "QUEUED" },
-        data: { status: "FAILED", errorMessage: "صف پردازش در دسترس نیست؛ دوباره تلاش کنید." },
-      });
-      throw queueError;
-    }
-    return NextResponse.json({ ok: true, status: "QUEUED", imagePath: "/api/image-studio/assets/" + id + "/image" });
+    return NextResponse.json({
+      ok: true,
+      status: "QUEUED",
+      imagePath: "/api/image-studio/assets/" + id + "/image",
+    });
   } catch (error) {
-    console.error("[image-studio] queue submission failed:", error);
-    return NextResponse.json({ ok: false, error: "ثبت تصویر در صف پردازش ناموفق بود. تنظیمات Redis را بررسی کنید." }, { status: 503 });
+    console.error("[image-studio] ImageKit upload verification failed:", error);
+    return NextResponse.json({
+      ok: false,
+      error: error instanceof Error ? error.message : "تأیید آپلود ImageKit ناموفق بود.",
+    }, { status: 422 });
   }
 }
