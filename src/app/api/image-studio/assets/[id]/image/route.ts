@@ -19,7 +19,13 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
 
   const requestedVariant = req.nextUrl.searchParams.get("variant");
   const variant = isAdmin || isOwner
-    ? (requestedVariant === "original" || requestedVariant === "processed" ? requestedVariant : asset.selectedVariant.toLowerCase())
+    ? (
+        requestedVariant === "original" || requestedVariant === "processed"
+          ? requestedVariant
+          : asset.status === "READY_FOR_REVIEW" || asset.status === "APPROVED"
+            ? asset.selectedVariant.toLowerCase()
+            : "original"
+      )
     : asset.selectedVariant.toLowerCase();
 
   const key = variant === "original" ? asset.originalKey : asset.processedKey;
