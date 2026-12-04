@@ -6,7 +6,7 @@
 2. مرورگر فروشنده فایل اصلی را مستقیم با HTTP PUT به یک bucket خصوصی در Cloudflare R2 می‌فرستد.
 3. Next.js شناسه‌ی تصویر را در PostgreSQL ثبت می‌کند و یک job کوچک در Redis قرار می‌دهد.
 4. Worker روی Railway job را می‌خواند، فایل اصلی را از R2 می‌گیرد و به FastAPI می‌فرستد.
-5. FastAPI با rembg/U2Net سوژه را جدا می‌کند و پس‌زمینه‌ی استودیویی خنثی می‌سازد.
+5. FastAPI با rembg/U2Net سوژه را جدا می‌کند و پس‌زمینه‌ی استودیویی خنثی می‌سازد؛ کانواس خروجی 1600×1600 و WebP بدون اتلاف است و RGB خود محصول به‌صورت عمدی color-grade یا sharpen نمی‌شود.
 6. Worker خروجی WebP را در R2 ذخیره می‌کند و وضعیت تصویر را به READY_FOR_REVIEW تغییر می‌دهد.
 7. مدیر در «استودیوی تصاویر هوشمند» عکس اصلی و خروجی را کنار هم می‌بیند و می‌تواند خروجی، اصل یا هیچ‌کدام را تایید کند.
 8. مسیر عمومی تصویر فقط بعد از تایید مدیر، نسخه‌ی انتخاب‌شده را با URL امضاشده‌ی کوتاه‌عمر در اختیار بازدیدکنندگان قرار می‌دهد.
@@ -24,8 +24,10 @@
 - R2_SECRET_ACCESS_KEY
 - REDIS_REST_URL
 - REDIS_REST_TOKEN
+- IMAGE_STUDIO_TOKEN (همان secret در هر سه سرویس: Vercel، FastAPI و Worker)
+- IMAGE_STUDIO_QUEUE_KEY (اختیاری؛ باید با مقدار Worker یکسان باشد، پیش‌فرض در کد یکسان است)
 
-در Vercel نیازی به IMAGE_STUDIO_URL نیست؛ درخواست پردازش از خود Vercel اجرا نمی‌شود.
+در Vercel نیازی به IMAGE_STUDIO_URL یا REDIS_URL نیست؛ درخواست پردازش از خود Vercel اجرا نمی‌شود و Redis از REST API فراخوانی می‌شود.
 REDIS_REST_URL/TOKEN باید به همان Redis database اشاره کند که REDIS_URL در Worker به آن متصل است.
 
 ### Railway — سرویس‌ها
@@ -46,6 +48,7 @@ REDIS_REST_URL/TOKEN باید به همان Redis database اشاره کند ک�
 - Start command: `python worker.py` (this overrides the Dockerfile CMD)
 - No public domain is required.
 - Variables: REDIS_URL, IMAGE_STUDIO_URL, IMAGE_STUDIO_TOKEN, APP_BASE_URL, R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY.
+- Optional queue tuning variables: IMAGE_STUDIO_QUEUE_KEY, IMAGE_STUDIO_QUEUE_GROUP, IMAGE_STUDIO_MAX_ATTEMPTS (default 3), IMAGE_STUDIO_RECLAIM_IDLE_MS (default 1800000 / 30 minutes).
 - مقدار IMAGE_STUDIO_URL را آدرس خصوصی سرویس FastAPI قرار بده، برای مثال http://image-studio.railway.internal:8000.
 - مقدار APP_BASE_URL را آدرس اصلی سایت روی Vercel قرار بده.
 - هر replica یک job را در هر زمان پردازش می‌کند. برای ظرفیت بیشتر می‌توان تعداد replica را زیاد کرد.
@@ -103,8 +106,8 @@ docker compose -f docker-compose.yml -f docker-compose.image-studio.yml logs -f 
 - UPLOADING → QUEUED → PROCESSING → READY_FOR_REVIEW
 - مدیر می‌تواند PROCESSED یا ORIGINAL را تایید کند؛ در این صورت وضعیت APPROVED می‌شود.
 - تصمیم رد، وضعیت REJECTED ایجاد می‌کند.
-- شکست‌های موقت Worker حداکثر تا سه بار retry می‌شوند؛ پس از آن FAILED ثبت می‌شود. در صورت شکست پردازش، مدیر می‌تواند عکس اصلی را مستقیماً بررسی و به‌عنوان fallback تایید کند.
-- فایل اصلی همیشه در مسیر خصوصی R2 باقی می‌ماند. الگوریتم، محصول را بازطراحی یا جزئیات، لوگو، نقش، خط و خش و عیب محصول را به‌صورت مولد تغییر نمی‌دهد.
+- Worker با Redis Streams و consumer group کار می‌کند؛ پیام تا پایان موفق پردازش ACK نمی‌شود و پیام‌های باقی‌مانده در حالت pending پس از ۳۰ دقیقه توسط worker دیگری قابل claim هستند. خطاهای پردازش حداکثر سه بار retry می‌شوند؛ پس از آن FAILED ثبت می‌شود. در صورت شکست پردازش، مدیر می‌تواند عکس اصلی را مستقیماً بررسی و به‌عنوان fallback تایید کند.
+- فایل اصلی همیشه در مسیر خصوصی R2 باقی می‌ماند. RGB محصول به‌صورت عمدی تغییر رنگ، افزایش کنتراست یا شارپ‌سازی نمی‌شود؛ خروجی فقط ماسک جداسازی، تغییر اندازه‌ی متناسب و ترکیب روی پس‌زمینه را انجام می‌دهد. چون مدل segmentation ممکن است در لبه‌ها خطا کند، بررسی مدیر قبل از انتشار الزامی است.
 - تنها مسیر نمایش عمومی برای assetهای APPROVED باز است. آثار دارای asset تاییدنشده از انتشار نهایی منع می‌شوند.
 
 ## محدودیت قبل از انتشار
