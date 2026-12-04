@@ -84,8 +84,8 @@ export function assertPrivateImageKitImage(
   if (fileType !== "image" || !filePath.toLowerCase().endsWith(".webp") && filePath.includes("/processed/")) {
     throw new Error("The uploaded asset is not a supported image.");
   }
-  if (isPrivateFile === false) {
-    throw new Error("ImageKit file is public; private-file upload is required.");
+  if (isPrivateFile !== true) {
+    throw new Error("ImageKit did not confirm that the uploaded file is private.");
   }
   if (!Number.isSafeInteger(size) || size <= 0 || size > maximumBytes) {
     throw new Error("ImageKit file size is invalid or exceeds 15 MB.");
