@@ -6,7 +6,7 @@ import sharp from "sharp";
 import { getCurrentUser, rateLimit } from "@/lib/session";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 240;
 
 /**
  * Smart image compression on upload (trust feature #1).
