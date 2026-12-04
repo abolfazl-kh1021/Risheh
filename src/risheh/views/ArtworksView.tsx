@@ -295,55 +295,64 @@ function ArtworkEditor({
   const [galleryIndex, setGalleryIndex] = useState(0);
   const [uploading, setUploading] = useState(false);
 
-  // Direct-to-R2 upload: the browser sends image bytes to storage, not through Vercel.
+  // Upload directly to ImageKit; Vercel only issues short-lived authentication.
   const uploadFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const selected = Array.from(files).slice(0, 8 - form.images.length);
     if (!selected.length) return;
     setUploading(true);
 
-    const uploadOne = async (file: File): Promise<{ assetId: string; imagePath: string } | null> => {
-      const createResponse = await fetch("/api/image-studio/uploads", {
+    const uploadOne = async (file: File): Promise<string> => {
+      const authResponse = await fetch("/api/image-studio/uploads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contentType: file.type, size: file.size, fileName: file.name }),
+        body: JSON.stringify({ contentType: file.type, size: file.size }),
       });
-      const created = await createResponse.json() as { ok: boolean; assetId?: string; uploadUrl?: string; imagePath?: string; error?: string };
-      if (!createResponse.ok || !created.ok || !created.assetId || !created.uploadUrl || !created.imagePath) {
-        throw new Error(created.error || "ساخت لینک آپلود ناموفق بود.");
-      }
-
-      const putResponse = await fetch(created.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": file.type },
-        body: file,
-      });
-      if (!putResponse.ok) throw new Error("ارسال فایل به فضای ذخیره‌سازی ناموفق بود.");
-
-      // Keep the asset reference even if queue submission is temporarily unavailable.
-      // The polling loop below retries completion while the asset is still UPLOADING.
-      try {
-        const completeResponse = await fetch("/api/image-studio/uploads/" + created.assetId + "/complete", { method: "POST" });
-        const completed = await completeResponse.json() as { ok: boolean; error?: string };
-        if (!completeResponse.ok || !completed.ok) {
-          toast({
-            title: "ثبت در صف با مشکل روبه‌رو شد",
-            description: completed.error || "در حال تلاش مجدد برای ثبت تصویر هستیم.",
-            variant: "destructive",
-          });
-        }
-      } catch {
-        toast({
-          title: "اتصال به صف پردازش برقرار نشد",
-          description: "شناسه تصویر حفظ شده و هنگام بررسی وضعیت دوباره تلاش می‌کنیم.",
-          variant: "destructive",
-        });
-      }
-
-      return {
-        assetId: created.assetId,
-        imagePath: created.imagePath + "?v=" + Date.now(),
+      const auth = await authResponse.json() as {
+        ok: boolean;
+        assetId?: string;
+        token?: string;
+        expire?: number;
+        signature?: string;
+        publicKey?: string;
+        folder?: string;
+        fileName?: string;
+        uploadUrl?: string;
+        imagePath?: string;
+        error?: string;
       };
+      if (!authResponse.ok || !auth.ok || !auth.assetId || !auth.token || !auth.expire || !auth.signature || !auth.publicKey || !auth.folder || !auth.fileName || !auth.uploadUrl || !auth.imagePath) {
+        throw new Error(auth.error || "ساخت مجوز امن آپلود ناموفق بود.");
+      }
+
+      const payload = new FormData();
+      payload.append("file", file);
+      payload.append("fileName", auth.fileName);
+      payload.append("publicKey", auth.publicKey);
+      payload.append("token", auth.token);
+      payload.append("expire", String(auth.expire));
+      payload.append("signature", auth.signature);
+      payload.append("folder", auth.folder);
+      payload.append("isPrivateFile", "true");
+      payload.append("useUniqueFileName", "false");
+
+      const uploadResponse = await fetch(auth.uploadUrl, { method: "POST", body: payload });
+      const uploaded = await uploadResponse.json() as { fileId?: string; error?: { message?: string } | string; message?: string };
+      if (!uploadResponse.ok || !uploaded.fileId) {
+        const message = typeof uploaded.error === "string" ? uploaded.error : uploaded.error?.message;
+        throw new Error(message || uploaded.message || "آپلود تصویر در ImageKit ناموفق بود.");
+      }
+
+      const completeResponse = await fetch("/api/image-studio/uploads/" + auth.assetId + "/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileId: uploaded.fileId }),
+      });
+      const completed = await completeResponse.json() as { ok: boolean; error?: string };
+      if (!completeResponse.ok || !completed.ok) {
+        throw new Error(completed.error || "ثبت تصویر در صف محلی ناموفق بود.");
+      }
+      return auth.imagePath + "?v=" + Date.now();
     };
 
     try {
@@ -359,52 +368,17 @@ function ArtworkEditor({
           return null;
         }
       }));
-      const uploaded = settled.filter((item): item is { assetId: string; imagePath: string } => item !== null);
-
+      const uploaded = settled.filter((item): item is string => item !== null);
       if (!uploaded.length) return;
+
       setForm((current) => ({
         ...current,
-        images: [...current.images, ...uploaded.map((item) => item.imagePath)].slice(0, 8),
+        images: [...current.images, ...uploaded].slice(0, 8),
       }));
       toast({
-        title: "تصاویر در صف پردازش قرار گرفتند",
-        description: "فایل‌ها مستقیم در فضای ابری ذخیره شده‌اند؛ اکنون استودیوی ریشه در حال آماده‌سازی پس‌زمینه‌هاست.",
+        title: "تصاویر در صف پردازش محلی قرار گرفتند",
+        description: "عکس اصلی به‌صورت خصوصی ذخیره شد. با روشن بودن برنامه ویندوز ریشه، پردازش روی CPU انجام می‌شود.",
       });
-
-      const waitForReady = async (assetId: string) => {
-        const startedAt = Date.now();
-        while (Date.now() - startedAt < 6 * 60 * 1000) {
-          try {
-            const response = await fetch("/api/image-studio/assets/" + assetId, { cache: "no-store" });
-            const json = await response.json() as { ok: boolean; asset?: { status: string } };
-            const status = json.asset?.status;
-            if (json.ok && (status === "READY_FOR_REVIEW" || status === "APPROVED")) return true;
-            if (status === "FAILED" || status === "REJECTED") return false;
-            if (status === "UPLOADING") {
-              await fetch("/api/image-studio/uploads/" + assetId + "/complete", { method: "POST" });
-            }
-          } catch {
-            // A transient polling failure must not cancel the queued job.
-          }
-          await new Promise((resolve) => setTimeout(resolve, 2500));
-        }
-        return false;
-      };
-
-      const ready = await Promise.all(uploaded.map((item) => waitForReady(item.assetId)));
-      if (ready.some((isReady) => !isReady)) {
-        toast({
-          title: "برخی تصاویر هنوز آماده نشده‌اند",
-          description: "مسیر تصاویر در فرم حفظ شده است. در صورت شکست پردازش، مدیر می‌تواند عکس اصلی را بررسی و تأیید کند.",
-          variant: "destructive",
-        });
-      }
-      if (ready.some(Boolean)) {
-        toast({
-          title: "پردازش هوشمند کامل شد",
-          description: "خروجی‌ها آماده بررسی مدیریت هستند. تا تایید مدیر، نسخه‌ی اصلی و خروجی عمومی نمی‌شوند.",
-        });
-      }
     } finally {
       setUploading(false);
     }
@@ -443,8 +417,8 @@ function ArtworkEditor({
         <div className="p-5">
           <p className="text-[11px] text-on-surface-variant bg-tertiary-fixed/40 border border-tertiary-fixed-dim/60 rounded-xl p-3 mb-4 leading-relaxed">
             مشخصات اثر را وارد نمایید؛ اثر پس از اعتبارسنجی کارشناس و آزمون‌های آزمایشگاه اصالت به خریداران نمایش
-            داده می‌شود. تصاویر بارگذاری‌شده به‌صورت خودکار به WebP با کیفیت ۸۰٪ فشرده می‌شوند (نسخه اصلی در فضای
-            خصوصی ذخیره می‌شود) و برای خریداران، بزرگ‌نمایی تکه‌تکه و کارت اصالت QR‌دار فراهم است.
+            داده می‌شود. تصاویر در ImageKit به‌صورت خصوصی ذخیره می‌شوند و پس از اجرای برنامه محلی ریشه روی رایانه مدیر،
+            برای ساخت پس‌زمینه استودیویی پردازش خواهند شد. انتشار تصویر نیازمند تایید مدیر است.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
