@@ -73,6 +73,14 @@ export async function decideArtworkVerificationAction(
 
   const artwork = await db.artwork.findUnique({ where: { id: artworkId } });
   if (!artwork) return { ok: false, error: "اثر یافت نشد." };
+  if (decision === "PUBLISHED") {
+    const unapprovedImages = await db.imageStudioAsset.count({
+      where: { artworkId, status: { not: "APPROVED" } },
+    });
+    if (unapprovedImages > 0) {
+      return { ok: false, error: "ابتدا همه تصاویر اثر را در بخش استودیوی تصاویر هوشمند بررسی و تایید کنید." };
+    }
+  }
 
   await db.artwork.update({ where: { id: artworkId }, data: { status: decision } });
   const record = await db.authenticityRecord.findUnique({ where: { artworkId } });
