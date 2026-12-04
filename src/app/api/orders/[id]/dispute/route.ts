@@ -85,12 +85,18 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     await db.auditLog.create({
       data: { actor: user.phone ?? user.email ?? user.name, action: "DELIVERY_DISPUTE_SUBMIT", target: order.orderNumber, detail: issueType + " — " + dispute.id },
     });
-    await notifyAdmins({
-      icon: "report_problem",
-      title: "اعتراض جدید پس از تحویل کالا",
-      body: "برای سفارش " + order.orderNumber + " از طرف " + buyerName + " اعتراض ثبت شده است؛ لطفاً تصویر و توضیحات را بررسی کنید.",
-      linkView: "admin",
-    });
+    try {
+      await notifyAdmins({
+        icon: "report_problem",
+        title: "اعتراض جدید پس از تحویل کالا",
+        body: "برای سفارش " + order.orderNumber + " از طرف " + buyerName + " اعتراض ثبت شده است؛ لطفاً تصویر و توضیحات را بررسی کنید.",
+        linkView: "admin",
+      });
+    } catch (notificationError) {
+      // The complaint is already persisted. A notification delivery error
+      // must not tell the customer to resubmit an already-created complaint.
+      console.error("[delivery-dispute] admin notification failed:", notificationError);
+    }
     return NextResponse.json({ ok: true, message: "اعتراض شما ثبت شد؛ مدیریت ریشه درخواست را بررسی می‌کند و برای هماهنگی با شما تماس می‌گیرد." }, { status: 201 });
   } catch (error) {
     console.error("[delivery-dispute] submission failed:", error);

@@ -119,6 +119,7 @@ export function mapOrder(o: Prisma.OrderGetPayload<{
     tracking: true;
     payments: true;
     certificates: true;
+    disputes: true;
   };
 }>): OrderDTO {
   return {
