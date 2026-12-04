@@ -76,11 +76,39 @@ export async function POST(req: NextRequest) {
 
   const buf = Buffer.from(await file.arrayBuffer());
   try {
-    const processed = await sharp(buf, { failOn: "error" })
+    let processed = await sharp(buf, { failOn: "error" })
       .rotate() // honor EXIF orientation
       .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: "inside", withoutEnlargement: true })
       .webp({ quality: QUALITY })
       .toBuffer();
+
+    // Optional private FastAPI service: preserve sharp output as a safe fallback.
+    let aiProcessed = false;
+    const studioUrl = process.env.IMAGE_STUDIO_URL;
+    const studioToken = process.env.IMAGE_STUDIO_TOKEN;
+    if (studioUrl && studioToken) {
+      try {
+        const payload = new FormData();
+        payload.append("file", new Blob([buf], { type: file.type }), file.name || "upload");
+        const response = await fetch(`${studioUrl.replace(/\\/$/, "")}/v1/process`, {
+          method: "POST",
+          headers: { "X-Image-Studio-Token": studioToken },
+          body: payload,
+          signal: AbortSignal.timeout(180_000),
+        });
+        if (response.ok && response.headers.get("content-type")?.includes("image/webp")) {
+          const candidate = Buffer.from(await response.arrayBuffer());
+          if (candidate.length > 0 && candidate.length <= 15 * 1024 * 1024) {
+            processed = candidate;
+            aiProcessed = true;
+          }
+        } else {
+          console.warn("[upload] Image Studio returned", response.status);
+        }
+      } catch (studioError) {
+        console.warn("[upload] Image Studio unavailable; using sharp fallback:", studioError);
+      }
+    }
 
     const id = randomUUID();
     const ext = EXT_BY_MIME[file.type] ?? "bin";
@@ -99,7 +127,10 @@ export async function POST(req: NextRequest) {
       path: `/${relPublic.replace(/\\/g, "/")}`,
       bytes: processed.length,
       originalBytes: file.size,
-      message: "تصویر به WebP با کیفیت ۸۰٪ فشرده و ذخیره شد؛ نسخه اصلی در فضای خصوصی نگهداری می‌شود.",
+      aiProcessed,
+      message: aiProcessed
+        ? "تصویر با پس‌زمینه استودیویی آماده شد؛ نسخه اصلی در فضای خصوصی نگهداری می‌شود."
+        : "تصویر به WebP فشرده شد؛ سرویس هوشمند در دسترس نبود و نسخه اصلی در فضای خصوصی نگهداری می‌شود.",
     });
   } catch {
     return NextResponse.json(
