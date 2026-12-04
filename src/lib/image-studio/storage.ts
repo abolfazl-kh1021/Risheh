@@ -28,7 +28,7 @@ function hmac(key: Buffer | string, value: string): Buffer {
   return createHmac("sha256", key).update(value, "utf8").digest();
 }
 
-export function presignR2Url(method: "GET" | "PUT" | "HEAD", key: string, expiresSeconds = 900): string {
+export function presignR2Url(method: "GET" | "PUT" | "HEAD", key: string, expiresSeconds = 900, contentType?: string): string {
   const cfg = config();
   const endpoint = new URL(cfg.endpoint);
   const now = new Date();
@@ -42,20 +42,23 @@ export function presignR2Url(method: "GET" | "PUT" | "HEAD", key: string, expire
     ["X-Amz-Credential", credential],
     ["X-Amz-Date", iso],
     ["X-Amz-Expires", String(expiresSeconds)],
-    ["X-Amz-SignedHeaders", "host"],
+    ["X-Amz-SignedHeaders", contentType ? "content-type;host" : "host"],
   ];
   const canonicalQuery = params
     .map(([k, v]) => [awsEncode(k), awsEncode(v)] as const)
     .sort((a, b) => a[0].localeCompare(b[0]))
     .map(([k, v]) => k + "=" + v)
     .join("&");
+  const signedHeaders = contentType ? "content-type;host" : "host";
+  const canonicalHeaders = contentType
+    ? "content-type:" + contentType + "\nhost:" + endpoint.host
+    : "host:" + endpoint.host;
   const canonicalRequest = [
     method,
     canonicalUri,
     canonicalQuery,
-    "host:" + endpoint.host,
-    "",
-    "host",
+    canonicalHeaders,
+    signedHeaders,
     "UNSIGNED-PAYLOAD",
   ].join("\n");
   const stringToSign = [
