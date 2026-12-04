@@ -1,7 +1,7 @@
 import net from "node:net";
 import tls from "node:tls";
 
-const QUEUE_KEY = process.env.IMAGE_STUDIO_QUEUE_KEY || "risheh:image-studio:jobs";
+const STREAM_KEY = process.env.IMAGE_STUDIO_QUEUE_KEY || "risheh:image-studio:jobs";
 
 function encodeCommand(args: string[]): string {
   return "*" + args.length + "\r\n" + args.map((arg) => "$" + Buffer.byteLength(arg) + "\r\n" + arg + "\r\n").join("");
@@ -51,7 +51,7 @@ async function pushWithTcpRedis(payload: string): Promise<void> {
     }
     const database = url.pathname.replace("/", "");
     if (database && database !== "0") await redisCommand(socket, ["SELECT", database]);
-    await redisCommand(socket, ["LPUSH", QUEUE_KEY, payload]);
+    await redisCommand(socket, ["XADD", STREAM_KEY, "*", "payload", payload]);
   } finally {
     socket.end();
   }
@@ -72,10 +72,10 @@ export async function enqueueImageProcessing(asset: { id: string; originalKey: s
     const response = await fetch(restUrl, {
       method: "POST",
       headers: { Authorization: "Bearer " + restToken, "Content-Type": "application/json" },
-      body: JSON.stringify(["LPUSH", QUEUE_KEY, payload]),
+      body: JSON.stringify(["XADD", STREAM_KEY, "*", "payload", payload]),
       cache: "no-store",
     });
-    if (!response.ok) throw new Error("Redis queue rejected the job (" + response.status + ").");
+    if (!response.ok) throw new Error("Redis stream rejected the job (" + response.status + ").");
     const result = await response.json() as { result?: unknown; error?: string };
     if (result.error) throw new Error(result.error);
     return;
