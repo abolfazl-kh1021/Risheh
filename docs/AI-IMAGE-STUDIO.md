@@ -1,64 +1,97 @@
-# استودیوی هوشمند تصاویر محصولات ریشه
+# ریشه — راه‌اندازی پردازش غیرهم‌زمان تصاویر محصول
 
-## هدف
+این پیاده‌سازی برای محیط واقعی از این مسیر استفاده می‌کند:
 
-هنگام بارگذاری هر عکس در فرم ثبت اثر، نسخه اصلی در فضای خصوصی نگهداری می‌شود و یک نسخه مشتق‌شده با پس‌زمینه استودیویی گرم و سایه ملایم تولید می‌شود. در نسخه اول، تصویرسازی مولد انجام نمی‌شود؛ بنابراین شکل، نقش، لوگو و جزئیات اثر عمداً بازطراحی نمی‌شوند.
-
-## معماری
-
-- Next.js route: دریافت فایل، کنترل نشست و نقش استادکار، محدودیت حجم و نوع فایل.
-- FastAPI: سرویس داخلی پردازش تصویر با توکن سرویس.
-- rembg / U2Net: جداسازی سوژه از پس‌زمینه.
-- Pillow: اصلاح بسیار ملایم تصویر، ساخت پس‌زمینه استودیویی و سایه طبیعی.
-- sharp: فشرده‌سازی WebP جایگزین در صورت در دسترس نبودن سرویس هوش مصنوعی.
-- storage/private-uploads: نگهداری فایل اصلی خارج از web root.
-- public/uploads: نگهداری فقط خروجی قابل نمایش در سایت.
-
-## اجرای محلی با Docker
-
-1. مقدار IMAGE_STUDIO_TOKEN را در فایل .env تعیین کنید. یک مقدار تصادفی طولانی انتخاب کنید.
-2. اجرا:
-
-~~~bash
-docker compose -f docker-compose.yml -f docker-compose.image-studio.yml up --build
-~~~
-
-3. سرویس وب: http://localhost:3000
-4. سرویس پردازش فقط در شبکه داخلی Docker در دسترس است.
-
-مدل U2Net در اولین پردازش دانلود می‌شود و در volume با نام risheh-image-models باقی می‌ماند. اولین درخواست ممکن است طولانی‌تر باشد.
+1. Next.js روی Vercel فقط مجوز کوتاه‌عمر آپلود می‌سازد.
+2. مرورگر فروشنده فایل اصلی را مستقیم با HTTP PUT به یک bucket خصوصی در Cloudflare R2 می‌فرستد.
+3. Next.js شناسه‌ی تصویر را در PostgreSQL ثبت می‌کند و یک job کوچک در Redis قرار می‌دهد.
+4. Worker روی Railway job را می‌خواند، فایل اصلی را از R2 می‌گیرد و به FastAPI می‌فرستد.
+5. FastAPI با rembg/U2Net سوژه را جدا می‌کند و پس‌زمینه‌ی استودیویی خنثی می‌سازد.
+6. Worker خروجی WebP را در R2 ذخیره می‌کند و وضعیت تصویر را به READY_FOR_REVIEW تغییر می‌دهد.
+7. مدیر در «استودیوی تصاویر هوشمند» عکس اصلی و خروجی را کنار هم می‌بیند و می‌تواند خروجی، اصل یا هیچ‌کدام را تایید کند.
+8. مسیر عمومی تصویر فقط بعد از تایید مدیر، نسخه‌ی انتخاب‌شده را با URL امضاشده‌ی کوتاه‌عمر در اختیار بازدیدکنندگان قرار می‌دهد.
 
 ## متغیرهای محیطی
 
-- IMAGE_STUDIO_URL: آدرس داخلی FastAPI؛ در Docker برابر http://image-studio:8000
-- IMAGE_STUDIO_TOKEN: توکن مشترک بین Next.js و FastAPI. آن را در مرورگر یا کد سمت کلاینت قرار ندهید.
+### Vercel (Project → Settings → Environment Variables)
 
-## رفتار جایگزین
+- DATABASE_URL: آدرس pooled PostgreSQL.
+- DIRECT_DATABASE_URL: آدرس مستقیم PostgreSQL برای migration.
+- AUTH_SECRET: راز نشست‌های سایت.
+- R2_ACCOUNT_ID
+- R2_BUCKET_NAME
+- R2_ACCESS_KEY_ID
+- R2_SECRET_ACCESS_KEY
+- REDIS_REST_URL
+- REDIS_REST_TOKEN
 
-اگر سرویس FastAPI پیکربندی نشده باشد یا در دسترس نباشد، آپلود قطع نمی‌شود؛ مسیر فعلی sharp اجرا می‌شود و تصویر WebP فشرده‌شده ذخیره می‌شود. پاسخ API فیلد aiProcessed را برای نمایش وضعیت به رابط کاربری برمی‌گرداند.
+در Vercel نیازی به IMAGE_STUDIO_URL نیست؛ درخواست پردازش از خود Vercel اجرا نمی‌شود.
+REDIS_REST_URL/TOKEN باید به همان Redis database اشاره کند که REDIS_URL در Worker به آن متصل است.
 
-## نکات عملیاتی و اصالت اثر
+### Railway — سرویس‌ها
 
-- فایل اصلی در storage/private-uploads باقی می‌ماند و هرگز از مسیر عمومی سرو نمی‌شود.
-- تمام تصاویر انتخاب‌شده از دستگاه، به‌صورت جداگانه پردازش می‌شوند (حداکثر ۸ عکس برای هر اثر).
-- کتابخانه تصاویر داخلی پروژه از این مسیر عبور نمی‌کند.
-- پردازش در زمان آپلود انجام می‌شود؛ فروشنده هنگام ثبت نهایی تصاویر آماده را می‌بیند و ادمین نیز نسخه استودیویی را در صف بررسی دریافت می‌کند.
-- خروجی AI نباید مدرک اصالت یا وضعیت فیزیکی اثر تلقی شود. خط‌وخش، شکستگی، لکه یا نقص نباید برای پنهان‌سازی دستکاری شود.
-- نسخه اول از پس‌زمینه ثابت و الگوریتمی استفاده می‌کند؛ تولید صحنه‌های متنوع با مدل مولد عمداً در این فاز فعال نیست.
-- برای استقرار چندنمونه‌ای یا serverless، مسیر ذخیره‌سازی محلی باید با Object Storage مشترک جایگزین شود؛ public/uploads و storage/private-uploads در دیسک محلی برای چند replica مناسب نیستند.
+از GitHub repo همین پروژه سه سرویس بساز:
 
-## API داخلی
+**1) image-studio**
+- Builder: Dockerfile
+- Dockerfile path: python/image_studio/Dockerfile
+- Service variables: IMAGE_STUDIO_TOKEN و U2NET_HOME=/models
+- یک Volume پایدار به مسیر /models متصل کن تا مدل U2Net در هر redeploy دوباره دانلود نشود.
+- سرویس را عمومی نکن؛ Worker باید از Railway private networking به آن دسترسی داشته باشد.
 
-POST /v1/process
+**2) image-worker**
+- Builder: Dockerfile
+- Dockerfile path: python/image_studio/Dockerfile
+- Start command: python worker.py
+- Variables: REDIS_URL, IMAGE_STUDIO_URL, IMAGE_STUDIO_TOKEN, APP_BASE_URL, R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY.
+- مقدار IMAGE_STUDIO_URL را آدرس خصوصی سرویس FastAPI قرار بده، برای مثال http://image-studio.railway.internal:8000.
+- مقدار APP_BASE_URL را آدرس اصلی سایت روی Vercel قرار بده.
+- هر replica یک job را در هر زمان پردازش می‌کند. برای ظرفیت بیشتر می‌توان تعداد replica را زیاد کرد.
 
-Headers:
-- X-Image-Studio-Token: توکن داخلی
+**3) Redis**
+- یک Redis سازگار با Redis Lists ایجاد کن (برای نمونه Upstash Redis یا Redis در Railway).
+- آدرس REST و token را به Vercel بده؛ آدرس TCP/TLS همان دیتابیس را به Worker بده.
+- اگر Redis در Railway ساخته شده، برای Next.js روی Vercel باید آدرس TCP/TLS قابل دسترس عمومی و امن آن را استفاده کنی؛ استفاده از Upstash به‌خاطر REST API برای Vercel ساده‌تر است.
 
-Multipart:
-- file: یک تصویر JPEG، PNG، WebP یا AVIF با حداکثر حجم ۱۵ مگابایت
+## Cloudflare R2 و CORS
 
-Response:
-- image/webp: تصویر مربعی ۱۲۰۰×۱۲۰۰ با پس‌زمینه استودیویی
+- یک bucket خصوصی با نام دلخواه بساز.
+- یک S3 API token با مجوز Object Read & Write فقط برای همان bucket بساز.
+- Account ID، Access Key ID، Secret Access Key و نام bucket را در محیط‌های بالا ثبت کن.
+- CORS bucket را طوری تنظیم کن که فقط دامنه‌های واقعی سایت اجازه‌ی PUT داشته باشند؛ مجازها: PUT و HEAD؛ headerهای مجاز: Content-Type؛ header پاسخ قابل‌خواندن: ETag.
+- برای Preview و دریافت تصویر لازم نیست bucket را public کنی، چون سایت URLهای امضاشده می‌سازد.
 
-GET /health:
-- بررسی سلامت سرویس
+## دیتابیس
+
+Migration با نام 20261204190000_image_studio_assets باید روی PostgreSQL اجرا شود. پس از push شاخه به GitHub، در Vercel build pipeline فعلی prisma migrate deploy اجرا می‌شود. در محیط لوکال SQLite، bunx prisma db push بعد از انتخاب schema محلی را اجرا کن.
+
+## اجرای لوکال با Docker Compose
+
+1. مقادیر R2 و IMAGE_STUDIO_TOKEN را در فایل .env قرار بده.
+2. اجرا کن:
+
+\`\`\`bash
+docker compose -f docker-compose.yml -f docker-compose.image-studio.yml up --build -d
+\`\`\`
+
+3. وضعیت سرویس‌ها:
+
+\`\`\`bash
+docker compose -f docker-compose.yml -f docker-compose.image-studio.yml ps
+docker compose -f docker-compose.yml -f docker-compose.image-studio.yml logs -f image-worker
+\`\`\`
+
+در اجرای اولین job، مدل U2Net داخل volume دانلود می‌شود و ممکن است شروع اولین پردازش طولانی‌تر باشد.
+
+## وضعیت‌ها و حفظ اصالت اثر
+
+- UPLOADING → QUEUED → PROCESSING → READY_FOR_REVIEW
+- مدیر می‌تواند PROCESSED یا ORIGINAL را تایید کند؛ در این صورت وضعیت APPROVED می‌شود.
+- تصمیم رد، وضعیت REJECTED ایجاد می‌کند.
+- شکست‌های موقت Worker حداکثر تا سه بار retry می‌شوند؛ پس از آن FAILED ثبت می‌شود.
+- فایل اصلی همیشه در مسیر خصوصی R2 باقی می‌ماند. الگوریتم، محصول را بازطراحی یا جزئیات، لوگو، نقش، خط و خش و عیب محصول را به‌صورت مولد تغییر نمی‌دهد.
+- تنها مسیر نمایش عمومی برای assetهای APPROVED باز است. آثار دارای asset تاییدنشده از انتشار نهایی منع می‌شوند.
+
+## محدودیت قبل از انتشار
+
+کد و زیرساخت را می‌توان در PR بررسی کرد؛ اما تا زمانی که secrets و سرویس‌های Vercel/Railway/Cloudflare ساخته و تنظیم نشده باشند، پردازش ابری اجرا نمی‌شود. تست end-to-end در محیط واقعی نیز باید پس از وارد کردن credentials انجام شود.
