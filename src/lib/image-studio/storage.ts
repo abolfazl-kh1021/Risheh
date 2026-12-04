@@ -46,7 +46,7 @@ export function presignR2Url(method: "GET" | "PUT" | "HEAD", key: string, expire
   ];
   const canonicalQuery = params
     .map(([k, v]) => [awsEncode(k), awsEncode(v)] as const)
-    .sort((a, b) => a[0].localeCompare(b[0]))
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
     .map(([k, v]) => k + "=" + v)
     .join("&");
   const signedHeaders = contentType ? "content-type;host" : "host";
