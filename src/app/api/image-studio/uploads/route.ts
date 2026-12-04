@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   const id = randomUUID();
   const keys = createImageObjectKeys(user.id, id, extension);
   try {
-    const uploadUrl = presignR2Url("PUT", keys.originalKey, 600);
+    const uploadUrl = presignR2Url("PUT", keys.originalKey, 600, contentType);
     await db.imageStudioAsset.create({
       data: {
         id,
