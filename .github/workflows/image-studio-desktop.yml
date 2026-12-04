@@ -1,0 +1,55 @@
+name: Build Risheh Windows Image Studio
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/ai-product-image-studio
+    paths:
+      - "desktop_agent/**"
+      - ".github/workflows/image-studio-desktop.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows desktop app
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: desktop_agent/requirements.txt
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r desktop_agent/requirements.txt
+          python -m pip install pyinstaller
+
+      - name: Build executable
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name RishehImageStudio --collect-all rembg --collect-all onnxruntime --collect-all keyring --collect-all PIL --collect-all certifi --hidden-import keyring.backends.Windows --hidden-import onnxruntime.capi.onnxruntime_pybind11_state desktop_agent/app.py
+          if (-not (Test-Path "dist/RishehImageStudio/RishehImageStudio.exe")) { throw "Windows executable was not generated." }
+
+      - name: Package complete application folder
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/RishehImageStudio" -DestinationPath "dist/RishehImageStudio-Windows-x64.zip" -Force
+
+      - name: Upload Windows application artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RishehImageStudio-Windows-x64
+          path: dist/RishehImageStudio-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 14
