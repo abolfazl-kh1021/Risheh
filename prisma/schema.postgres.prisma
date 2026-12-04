@@ -634,26 +634,33 @@ model Notification {
 
 
 model ImageStudioAsset {
-  id              String   @id
-  uploaderId      String
-  uploader        User     @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
-  artworkId       String?
-  artwork         Artwork? @relation(fields: [artworkId], references: [id], onDelete: SetNull)
-  originalKey     String
-  processedKey    String?
-  contentType     String
-  originalBytes   Int
-  processedBytes  Int?
-  status          String   @default("UPLOADING") // UPLOADING | QUEUED | PROCESSING | READY_FOR_REVIEW | APPROVED | REJECTED | FAILED
-  selectedVariant String   @default("PROCESSED") // PROCESSED | ORIGINAL
-  errorMessage    String?
-  adminNotes      String?
-  reviewedBy      String?
-  reviewedAt      DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                 String   @id
+  uploaderId         String
+  uploader           User     @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+  artworkId          String?
+  artwork            Artwork? @relation(fields: [artworkId], references: [id], onDelete: SetNull)
+  originalFileId     String?
+  originalFilePath   String?
+  processedFileId    String?
+  processedFilePath  String?
+  contentType        String
+  originalBytes      Int
+  processedBytes     Int?
+  status             String   @default("UPLOADING") // UPLOADING | QUEUED | PROCESSING | READY_FOR_REVIEW | APPROVED | REJECTED | FAILED
+  selectedVariant    String   @default("PROCESSED") // PROCESSED | ORIGINAL
+  processingAttempts Int      @default(0)
+  claimedAt          DateTime?
+  agentId            String?
+  errorMessage       String?
+  adminNotes         String?
+  reviewedBy         String?
+  reviewedAt         DateTime?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   @@index([uploaderId, status])
   @@index([artworkId, status])
+  @@index([status, createdAt])
+  @@index([status, claimedAt])
   @@map("image_studio_assets")
 }
