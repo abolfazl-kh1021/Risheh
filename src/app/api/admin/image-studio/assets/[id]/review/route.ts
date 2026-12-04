@@ -16,8 +16,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const variant = body.variant === "ORIGINAL" ? "ORIGINAL" : "PROCESSED";
   const asset = await db.imageStudioAsset.findUnique({ where: { id } });
   if (!asset) return NextResponse.json({ ok: false, error: "تصویر پیدا نشد." }, { status: 404 });
-  const failedOriginalFallback = asset.status === "FAILED" && body.decision === "APPROVE" && variant === "ORIGINAL";
-  if (asset.status !== "READY_FOR_REVIEW" && !failedOriginalFallback) {
+  const failedAssetDecision = asset.status === "FAILED" && (
+    (body.decision === "APPROVE" && variant === "ORIGINAL") || body.decision === "REJECT"
+  );
+  if (asset.status !== "READY_FOR_REVIEW" && !failedAssetDecision) {
     return NextResponse.json({ ok: false, error: "این تصویر آماده بررسی نیست." }, { status: 409 });
   }
   if (body.decision === "APPROVE" && variant === "PROCESSED" && !asset.processedKey) {
