@@ -68,6 +68,9 @@ jobs:
           bunx prisma generate
           bunx prisma migrate deploy
 
+      - name: Python — syntax check for image services
+        run: python -m compileall -q python/image_studio
+
       - name: Lint
         run: bun run lint
 
