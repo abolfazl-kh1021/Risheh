@@ -38,7 +38,7 @@ jobs:
       - name: Build executable
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onedir --windowed --name RishehImageStudio --collect-all rembg --collect-all onnxruntime --collect-all keyring --collect-all PIL --collect-all certifi --hidden-import keyring.backends.Windows --hidden-import onnxruntime.capi.onnxruntime_pybind11_state desktop_agent/app.py
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name RishehImageStudio --collect-all rembg --collect-all onnxruntime --collect-all keyring --collect-all PIL --collect-all certifi --paths . --hidden-import keyring.backends.Windows --hidden-import onnxruntime.capi.onnxruntime_pybind11_state desktop_agent/app.py
           if (-not (Test-Path "dist/RishehImageStudio/RishehImageStudio.exe")) { throw "Windows executable was not generated." }
 
       - name: Package complete application folder
