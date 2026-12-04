@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 
 type R2Config = {
   endpoint: string;
@@ -61,7 +61,7 @@ export function presignR2Url(method: "GET" | "PUT" | "HEAD", key: string, expire
     "AWS4-HMAC-SHA256",
     iso,
     scope,
-    createHmac("sha256", Buffer.from("")).update(canonicalRequest).digest("hex"),
+    createHash("sha256").update(canonicalRequest, "utf8").digest("hex"),
   ].join("\n");
   const dateKey = hmac("AWS4" + cfg.secretAccessKey, date);
   const regionKey = hmac(dateKey, cfg.region);
