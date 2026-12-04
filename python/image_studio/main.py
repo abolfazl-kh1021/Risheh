@@ -9,7 +9,7 @@ from processor import MAX_UPLOAD_BYTES, process_product_image
 
 app = FastAPI(title="Risheh Image Studio", version="1.0.0")
 TOKEN = os.getenv("IMAGE_STUDIO_TOKEN", "")
-ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/avif"}
+ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
 
 @app.get("/health")
