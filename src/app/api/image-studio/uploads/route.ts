@@ -11,7 +11,6 @@ const MIME_EXT: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
-  "image/avif": "avif",
 };
 
 export async function POST(req: NextRequest) {
@@ -28,7 +27,7 @@ export async function POST(req: NextRequest) {
   const contentType = body.contentType || "";
   const size = Number(body.size);
   const extension = MIME_EXT[contentType];
-  if (!extension) return NextResponse.json({ ok: false, error: "فقط JPG، PNG، WebP و AVIF مجاز است." }, { status: 415 });
+  if (!extension) return NextResponse.json({ ok: false, error: "فقط JPG، PNG و WebP مجاز است." }, { status: 415 });
   if (!Number.isInteger(size) || size <= 0 || size > MAX_BYTES) {
     return NextResponse.json({ ok: false, error: "حجم هر تصویر باید حداکثر ۱۵ مگابایت باشد." }, { status: 413 });
   }
