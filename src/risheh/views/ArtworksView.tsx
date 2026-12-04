@@ -320,9 +320,25 @@ function ArtworkEditor({
       });
       if (!putResponse.ok) throw new Error("ارسال فایل به فضای ذخیره‌سازی ناموفق بود.");
 
-      const completeResponse = await fetch("/api/image-studio/uploads/" + created.assetId + "/complete", { method: "POST" });
-      const completed = await completeResponse.json() as { ok: boolean; error?: string };
-      if (!completeResponse.ok || !completed.ok) throw new Error(completed.error || "ثبت تصویر در صف پردازش ناموفق بود.");
+      // Keep the asset reference even if queue submission is temporarily unavailable.
+      // The polling loop below retries completion while the asset is still UPLOADING.
+      try {
+        const completeResponse = await fetch("/api/image-studio/uploads/" + created.assetId + "/complete", { method: "POST" });
+        const completed = await completeResponse.json() as { ok: boolean; error?: string };
+        if (!completeResponse.ok || !completed.ok) {
+          toast({
+            title: "ثبت در صف با مشکل روبه‌رو شد",
+            description: completed.error || "در حال تلاش مجدد برای ثبت تصویر هستیم.",
+            variant: "destructive",
+          });
+        }
+      } catch {
+        toast({
+          title: "اتصال به صف پردازش برقرار نشد",
+          description: "شناسه تصویر حفظ شده و هنگام بررسی وضعیت دوباره تلاش می‌کنیم.",
+          variant: "destructive",
+        });
+      }
 
       return {
         assetId: created.assetId,
@@ -364,6 +380,9 @@ function ArtworkEditor({
             const status = json.asset?.status;
             if (json.ok && (status === "READY_FOR_REVIEW" || status === "APPROVED")) return true;
             if (status === "FAILED" || status === "REJECTED") return false;
+            if (status === "UPLOADING") {
+              await fetch("/api/image-studio/uploads/" + assetId + "/complete", { method: "POST" });
+            }
           } catch {
             // A transient polling failure must not cancel the queued job.
           }
@@ -373,12 +392,10 @@ function ArtworkEditor({
       };
 
       const ready = await Promise.all(uploaded.map((item) => waitForReady(item.assetId)));
-      const failedPaths = uploaded.filter((_, index) => !ready[index]).map((item) => item.imagePath);
-      if (failedPaths.length) {
-        setForm((current) => ({ ...current, images: current.images.filter((image) => !failedPaths.includes(image)) }));
+      if (ready.some((isReady) => !isReady)) {
         toast({
-          title: "برخی تصاویر آماده نشدند",
-          description: "پردازش تعدادی از عکس‌ها با خطا یا وقفه روبه‌رو شد؛ آن‌ها را دوباره بارگذاری کنید.",
+          title: "برخی تصاویر هنوز آماده نشده‌اند",
+          description: "مسیر تصاویر در فرم حفظ شده است. در صورت شکست پردازش، مدیر می‌تواند عکس اصلی را بررسی و تأیید کند.",
           variant: "destructive",
         });
       }
