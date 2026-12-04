@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { getCurrentUser, rateLimit } from "@/lib/session";
-import { createImageObjectKeys, presignR2Url } from "@/lib/image-studio/storage";
+import { createImageKitUploadAuth } from "@/lib/image-studio/imagekit";
 
 export const runtime = "nodejs";
 
@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "تعداد بارگذاری‌ها بیش از حد مجاز است." }, { status: 429 });
   }
 
-  let body: { contentType?: string; size?: number; fileName?: string };
+  let body: { contentType?: string; size?: number };
   try { body = await req.json(); } catch { return NextResponse.json({ ok: false, error: "درخواست نامعتبر است." }, { status: 400 }); }
   const contentType = body.contentType || "";
   const size = Number(body.size);
@@ -33,15 +33,18 @@ export async function POST(req: NextRequest) {
   }
 
   const id = randomUUID();
-  const keys = createImageObjectKeys(user.id, id, extension);
+  const folder = "/risheh/originals/" + user.id;
+  const fileName = id + "-original." + extension;
   try {
-    const uploadUrl = presignR2Url("PUT", keys.originalKey, 600, contentType);
+    const auth = createImageKitUploadAuth(600);
     await db.imageStudioAsset.create({
       data: {
         id,
         uploaderId: user.id,
-        originalKey: keys.originalKey,
-        processedKey: keys.processedKey,
+        originalFilePath: null,
+        originalFileId: null,
+        processedFilePath: null,
+        processedFileId: null,
         contentType,
         originalBytes: size,
         status: "UPLOADING",
@@ -50,13 +53,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       assetId: id,
-      uploadUrl,
+      ...auth,
+      folder,
+      fileName,
+      isPrivateFile: true,
+      uploadUrl: "https://upload.imagekit.io/api/v1/files/upload",
       imagePath: "/api/image-studio/assets/" + id + "/image",
       expiresIn: 600,
-    });
+    }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     await db.imageStudioAsset.deleteMany({ where: { id } }).catch(() => undefined);
-    console.error("[image-studio] could not create signed upload:", error);
-    return NextResponse.json({ ok: false, error: "اتصال به فضای ذخیره‌سازی تصویر برقرار نشد؛ تنظیمات R2 را بررسی کنید." }, { status: 503 });
+    console.error("[image-studio] could not create ImageKit upload authorization:", error);
+    return NextResponse.json({ ok: false, error: "ساخت مجوز موقت آپلود به ImageKit ناموفق بود؛ تنظیمات را بررسی کنید." }, { status: 503 });
   }
 }
