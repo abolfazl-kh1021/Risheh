@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
 import { getCurrentUser, getGuestKey } from "@/lib/session";
 import { cached, invalidateCache, PUBLIC_CATALOG_KEY, PUBLIC_CATALOG_TTL_MS } from "@/lib/cache";
 import type {
@@ -134,6 +135,19 @@ export function mapOrder(o: Prisma.OrderGetPayload<{
     shipping: o.shipping,
     total: o.total,
     status: o.status,
+    deliveredAt: o.deliveredAt?.toISOString() ?? null,
+    deliveryDispute: o.disputes[0]
+      ? {
+          id: o.disputes[0].id,
+          issueType: o.disputes[0].issueType,
+          description: o.disputes[0].description,
+          buyerName: o.disputes[0].buyerName,
+          buyerPhone: o.disputes[0].buyerPhone,
+          status: o.disputes[0].status,
+          adminNote: o.disputes[0].adminNote,
+          createdAt: o.disputes[0].createdAt.toISOString(),
+        }
+      : null,
     createdAt: o.createdAt.toISOString(),
     items: o.items.map(
       (i: (typeof o.items)[number] & { artwork?: { code?: string } }) => ({
@@ -335,6 +349,8 @@ export async function loadAppData(): Promise<AppData> {
           tracking: true,
           payments: true,
           certificates: true,
+
+          disputes: true,
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -373,6 +389,8 @@ export async function loadAppData(): Promise<AppData> {
           tracking: true,
           payments: true,
           certificates: true,
+
+          disputes: true,
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -477,6 +495,8 @@ export async function loadAppData(): Promise<AppData> {
             tracking: true,
             payments: true,
             certificates: true,
+
+            disputes: true,
           },
           orderBy: { createdAt: "desc" },
         }),
@@ -494,6 +514,12 @@ export async function loadAppData(): Promise<AppData> {
       ]);
 
     data.notifications = adminNotifs.map(mapNotification);
+
+    const deliveryDisputesRaw = await db.deliveryDispute.findMany({
+      include: { order: { select: { orderNumber: true } } },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
 
     // Revenue aggregated in the DB instead of loading every order into memory.
     const revenueAgg = await db.order.aggregate({
@@ -576,11 +602,27 @@ export async function loadAppData(): Promise<AppData> {
         artworks: artworkCount,
         orders: orderCount,
         revenue,
+        pendingDeliveryDisputes: deliveryDisputesRaw.filter((d) => d.status !== "RESOLVED").length,
         pendingMembers,
         pendingArtworks,
         messages: messages.filter((m) => !m.handled).length,
       },
       discounts: await loadAdminDiscounts(),
+      deliveryDisputes: deliveryDisputesRaw.map((d) => ({
+        id: d.id,
+        orderNumber: d.order.orderNumber,
+        issueType: d.issueType,
+        description: d.description,
+        buyerName: d.buyerName,
+        buyerPhone: d.buyerPhone,
+        status: d.status,
+        adminNote: d.adminNote,
+        createdAt: d.createdAt.toISOString(),
+        imageUrl: (() => {
+          try { return createImageKitSignedUrl(d.imageFilePath, 3600); }
+          catch { return null; }
+        })(),
+      })),
     };
   }
 

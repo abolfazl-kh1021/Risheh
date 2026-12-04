@@ -266,6 +266,7 @@ model Order {
   shipping     Int      @default(0)
   total        Int      // server-computed
   status       String   @default("PENDING_PAYMENT") // PENDING_PAYMENT | PAID | PREPARING | SHIPPED | DELIVERED | CANCELLED | PAYMENT_FAILED
+  deliveredAt  DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -274,6 +275,7 @@ model Order {
   tracking     TrackingEvent[]
   discountCode DiscountCode? @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
   certificates OwnershipCertificate[]
+  disputes     DeliveryDispute[]
 
   @@index([buyerId])
   @@map("orders")
@@ -334,6 +336,28 @@ model OwnershipCertificate {
   @@unique([orderId, artworkId])
   @@index([artworkId])
   @@map("ownership_certificates")
+}
+
+model DeliveryDispute {
+  id            String   @id @default(cuid())
+  orderId       String   @unique
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  buyerId       String
+  buyerName     String
+  buyerPhone    String
+  issueType     String
+  description   String
+  imageFilePath String
+  status        String   @default("OPEN") // OPEN | CONTACTING | RESOLVED
+  adminNote     String?
+  contactedAt   DateTime?
+  resolvedAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([buyerId])
+  @@map("delivery_disputes")
 }
 
 model TrackingEvent {

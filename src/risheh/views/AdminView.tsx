@@ -17,6 +17,7 @@ import { AdminDiscountsSection } from "@/risheh/views/AdminDiscountsSection";
 import { AdminPlansSection } from "@/risheh/views/AdminPlansSection";
 import { AdminStudio3DSection } from "@/risheh/views/AdminStudio3DSection";
 import { AdminImageStudioSection } from "@/risheh/views/AdminImageStudioSection";
+import { AdminDeliveryDisputesSection } from "@/risheh/views/AdminDeliveryDisputesSection";
 import { NotificationsBar } from "@/components/layout/NotificationsBar";
 
 type Props = { data: AppData; navigate: (to: string) => void; refresh: () => void };
@@ -31,6 +32,7 @@ const SECTIONS = [
   { id: "discounts", label: "تخفیف‌ها و کدهای هدیه", icon: "sell" },
   { id: "verifications", label: "کارشناسی آثار و آزمایشگاه", icon: "how_to_reg" },
   { id: "support", label: "پشتیبانی و تیکت‌ها", icon: "support_agent" },
+  { id: "disputes", label: "اعتراض‌های مشتریان", icon: "report_problem" },
   { id: "audit", label: "گزارش رخدادها (Audit Log)", icon: "fact_check" },
 ] as const;
 
@@ -117,10 +119,11 @@ export function AdminView({ data, navigate, refresh }: Props) {
                 <Stat icon="receipt_long" label="سفارش‌ها" value={faNum(admin.stats.orders)} />
                 <Stat icon="payments" label="گردش مالی سفارش‌ها" value={faPrice(admin.stats.revenue)} unit="تومان" />
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                 <ActionCard icon="how_to_reg" label="درخواست عضویت جدید" value={faNum(admin.stats.pendingMembers)} onClick={() => setSection("artisans")} />
                 <ActionCard icon="hourglass_top" label="آثار در صف کارشناسی" value={faNum(admin.stats.pendingArtworks)} onClick={() => setSection("verifications")} />
                 <ActionCard icon="support_agent" label="پیام پاسخ‌داده‌نشده" value={faNum(admin.stats.messages)} onClick={() => setSection("support")} />
+                <ActionCard icon="report_problem" label="اعتراض پیگیری‌نشده" value={faNum(admin.stats.pendingDeliveryDisputes)} onClick={() => setSection("disputes")} />
               </div>
 
               {/* Recent member requests */}
@@ -222,6 +225,8 @@ export function AdminView({ data, navigate, refresh }: Props) {
               )}
             </section>
           )}
+
+          {section === "disputes" && <AdminDeliveryDisputesSection items={admin.deliveryDisputes} refresh={refresh} />}
 
           {section === "plans" && <AdminPlansSection data={data} refresh={refresh} />}
 

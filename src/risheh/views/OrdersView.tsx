@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useToast } from "@/hooks/use-toast";
 import { MSymbol } from "@/components/icons";
+import { DeliveryDisputePanel } from "@/components/storefront/DeliveryDisputePanel";
 import { faDateTime, faNum, faPrice, ORDER_STATUS_FA } from "@/lib/fa";
 import { updateOrderStatusAction } from "@/lib/actions/orders";
 import { CertificateOverlay, type CertificateData } from "@/components/storefront/CertificateCard";
@@ -246,6 +247,8 @@ export function OrdersView({ data, navigate, refresh }: Props) {
                     </div>
                   )}
                 </div>
+
+                {tab === "mine" && <DeliveryDisputePanel order={o} enabled onSubmitted={refresh} />}
 
                 {/* Expanded details */}
                 {isOpen && (
