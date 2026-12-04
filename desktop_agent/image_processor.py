@@ -1,0 +1,96 @@
+from __future__ import annotations
+
+import os
+from io import BytesIO
+from typing import Callable
+
+from PIL import Image, ImageFilter, ImageOps
+
+MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+MAX_IMAGE_SIDE = 6000
+CANVAS_SIZE = 1600
+SUBJECT_BOX = 1220
+
+_SESSION = None
+_SESSION_NAME: str | None = None
+
+
+def _get_session(model_name: str, log: Callable[[str], None] | None = None):
+    global _SESSION, _SESSION_NAME
+    if model_name not in {"u2net", "u2netp"}:
+        raise ValueError("مدل انتخاب‌شده معتبر نیست.")
+    if _SESSION is None or _SESSION_NAME != model_name:
+        if log:
+            log(f"در حال آماده‌سازی مدل {model_name.upper()} برای CPU؛ بار اول ممکن است مدل دانلود شود.")
+        from rembg import new_session
+        _SESSION = new_session(model_name, providers=["CPUExecutionProvider"])
+        _SESSION_NAME = model_name
+        if log:
+            log(f"مدل {model_name.upper()} آماده است.")
+    return _SESSION
+
+
+def warm_up_model(model_name: str, log: Callable[[str], None] | None = None) -> None:
+    _get_session(model_name, log)
+
+
+def _studio_background(size: int) -> Image.Image:
+    top = (250, 248, 243)
+    bottom = (231, 226, 216)
+    gradient = Image.new("RGB", (1, size))
+    gradient.putdata([
+        tuple(round(top[channel] * (1 - t) + bottom[channel] * t) for channel in range(3))
+        for t in (index / max(1, size - 1) for index in range(size))
+    ])
+    return gradient.resize((size, size), Image.Resampling.BILINEAR)
+
+
+def process_product_image(
+    raw: bytes,
+    model_name: str = "u2net",
+    log: Callable[[str], None] | None = None,
+) -> bytes:
+    if not raw or len(raw) > MAX_UPLOAD_BYTES:
+        raise ValueError("حجم تصویر اصلی نامعتبر است یا بیشتر از ۱۵ مگابایت است.")
+
+    try:
+        source_probe = Image.open(BytesIO(raw))
+        source_probe.verify()
+        source = ImageOps.exif_transpose(Image.open(BytesIO(raw))).convert("RGBA")
+    except Exception as exc:
+        raise ValueError("فایل بارگذاری‌شده تصویر معتبر نیست.") from exc
+
+    if source.width > MAX_IMAGE_SIDE or source.height > MAX_IMAGE_SIDE:
+        raise ValueError("ابعاد تصویر نباید از ۶۰۰۰ در ۶۰۰۰ پیکسل بیشتر باشد.")
+
+    if log:
+        log("در حال جداسازی سوژه از پس‌زمینه با مدل محلی…")
+    from rembg import remove
+    cutout_bytes = remove(raw, session=_get_session(model_name, log))
+    subject = Image.open(BytesIO(cutout_bytes)).convert("RGBA")
+    bbox = subject.getchannel("A").getbbox()
+    if not bbox:
+        raise ValueError("سوژه‌ی واضحی در تصویر شناسایی نشد.")
+
+    subject = subject.crop(bbox)
+    # Product RGB pixels are intentionally not color-graded or sharpened.
+    # Only the segmentation alpha mask and proportional resize are applied.
+    subject.thumbnail((SUBJECT_BOX, SUBJECT_BOX), Image.Resampling.LANCZOS)
+
+    canvas = _studio_background(CANVAS_SIZE).convert("RGBA")
+    x = (CANVAS_SIZE - subject.width) // 2
+    y = (CANVAS_SIZE - subject.height) // 2 + 35
+
+    shadow_alpha = subject.getchannel("A").point(lambda value: int(value * 0.18))
+    shadow_alpha = shadow_alpha.filter(ImageFilter.GaussianBlur(radius=24))
+    shadow = Image.new("RGBA", subject.size, (54, 46, 37, 0))
+    shadow.putalpha(shadow_alpha)
+    shadow_y = min(CANVAS_SIZE - subject.height, y + 22)
+    canvas.alpha_composite(shadow, (x, shadow_y))
+    canvas.alpha_composite(subject, (x, y))
+
+    output = BytesIO()
+    canvas.convert("RGB").save(output, format="WEBP", lossless=True, quality=100, method=6)
+    if log:
+        log("خروجی استودیویی آماده شد.")
+    return output.getvalue()

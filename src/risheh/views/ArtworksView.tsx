@@ -295,31 +295,93 @@ function ArtworkEditor({
   const [galleryIndex, setGalleryIndex] = useState(0);
   const [uploading, setUploading] = useState(false);
 
-  // Smart upload → /api/upload (sharp → WebP q80, originals kept private)
+  // Upload directly to ImageKit; Vercel only issues short-lived authentication.
   const uploadFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    const selected = Array.from(files).slice(0, 8 - form.images.length);
+    if (!selected.length) return;
     setUploading(true);
-    const added: string[] = [];
-    for (const file of Array.from(files).slice(0, 8 - form.images.length)) {
-      try {
-        const fd = new FormData();
-        fd.append("file", file);
-        const res = await fetch("/api/upload", { method: "POST", body: fd });
-        const json = (await res.json()) as { ok: boolean; path?: string; error?: string };
-        if (json.ok && json.path) added.push(json.path);
-        else toast({ title: "بارگذاری ناموفق", description: json.error ?? "خطای نامشخص", variant: "destructive" });
-      } catch {
-        toast({ title: "بارگذاری ناموفق", description: "اتصال به سرور برقرار نشد.", variant: "destructive" });
-      }
-    }
-    if (added.length) {
-      setForm((f) => (f.images.length + added.length <= 8 ? { ...f, images: [...f.images, ...added] } : f));
-      toast({
-        title: "فشرده‌سازی هوشمند",
-        description: "تصاویر به WebP با کیفیت ۸۰٪ تبدیل شدند؛ نسخه اصلی در فضای خصوصی نگهداری می‌شود.",
+
+    const uploadOne = async (file: File): Promise<string> => {
+      const authResponse = await fetch("/api/image-studio/uploads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contentType: file.type, size: file.size }),
       });
+      const auth = await authResponse.json() as {
+        ok: boolean;
+        assetId?: string;
+        token?: string;
+        expire?: number;
+        signature?: string;
+        publicKey?: string;
+        folder?: string;
+        fileName?: string;
+        uploadUrl?: string;
+        imagePath?: string;
+        error?: string;
+      };
+      if (!authResponse.ok || !auth.ok || !auth.assetId || !auth.token || !auth.expire || !auth.signature || !auth.publicKey || !auth.folder || !auth.fileName || !auth.uploadUrl || !auth.imagePath) {
+        throw new Error(auth.error || "ساخت مجوز امن آپلود ناموفق بود.");
+      }
+
+      const payload = new FormData();
+      payload.append("file", file);
+      payload.append("fileName", auth.fileName);
+      payload.append("publicKey", auth.publicKey);
+      payload.append("token", auth.token);
+      payload.append("expire", String(auth.expire));
+      payload.append("signature", auth.signature);
+      payload.append("folder", auth.folder);
+      payload.append("isPrivateFile", "true");
+      payload.append("useUniqueFileName", "false");
+
+      const uploadResponse = await fetch(auth.uploadUrl, { method: "POST", body: payload });
+      const uploaded = await uploadResponse.json() as { fileId?: string; error?: { message?: string } | string; message?: string };
+      if (!uploadResponse.ok || !uploaded.fileId) {
+        const message = typeof uploaded.error === "string" ? uploaded.error : uploaded.error?.message;
+        throw new Error(message || uploaded.message || "آپلود تصویر در ImageKit ناموفق بود.");
+      }
+
+      const completeResponse = await fetch("/api/image-studio/uploads/" + auth.assetId + "/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileId: uploaded.fileId }),
+      });
+      const completed = await completeResponse.json() as { ok: boolean; error?: string };
+      if (!completeResponse.ok || !completed.ok) {
+        throw new Error(completed.error || "ثبت تصویر در صف محلی ناموفق بود.");
+      }
+      return auth.imagePath + "?v=" + Date.now();
+    };
+
+    try {
+      const settled = await Promise.all(selected.map(async (file) => {
+        try {
+          return await uploadOne(file);
+        } catch (error) {
+          toast({
+            title: "بارگذاری ناموفق",
+            description: error instanceof Error ? error.message : "خطای نامشخص",
+            variant: "destructive",
+          });
+          return null;
+        }
+      }));
+      const uploaded = settled.filter((item): item is string => item !== null);
+      if (!uploaded.length) return;
+
+      setForm((current) => ({
+        ...current,
+        images: [...current.images, ...uploaded].slice(0, 8),
+      }));
+      toast({
+        title: "تصاویر در صف پردازش محلی قرار گرفتند",
+        description: "عکس اصلی به‌صورت خصوصی ذخیره شد. با روشن بودن برنامه ویندوز ریشه، پردازش روی CPU انجام می‌شود.",
+      });
+    } finally {
+      setUploading(false);
     }
-    setUploading(false);
   };
 
   const activeImage = form.images[galleryIndex];
@@ -355,8 +417,8 @@ function ArtworkEditor({
         <div className="p-5">
           <p className="text-[11px] text-on-surface-variant bg-tertiary-fixed/40 border border-tertiary-fixed-dim/60 rounded-xl p-3 mb-4 leading-relaxed">
             مشخصات اثر را وارد نمایید؛ اثر پس از اعتبارسنجی کارشناس و آزمون‌های آزمایشگاه اصالت به خریداران نمایش
-            داده می‌شود. تصاویر بارگذاری‌شده به‌صورت خودکار به WebP با کیفیت ۸۰٪ فشرده می‌شوند (نسخه اصلی در فضای
-            خصوصی ذخیره می‌شود) و برای خریداران، بزرگ‌نمایی تکه‌تکه و کارت اصالت QR‌دار فراهم است.
+            داده می‌شود. تصاویر در ImageKit به‌صورت خصوصی ذخیره می‌شوند و پس از اجرای برنامه محلی ریشه روی رایانه مدیر،
+            برای ساخت پس‌زمینه استودیویی پردازش خواهند شد. انتشار تصویر نیازمند تایید مدیر است.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -418,10 +480,10 @@ function ArtworkEditor({
                     )}
                   >
                     <MSymbol name="cloud_upload" size={15} />
-                    {uploading ? "در حال فشرده‌سازی…" : "بارگذاری از دستگاه"}
+                    {uploading ? "ارسال و پردازش تصاویر…" : "بارگذاری از دستگاه"}
                     <input
                       type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      accept="image/jpeg,image/png,image/webp"
                       multiple
                       hidden
                       onChange={(e) => {
@@ -469,14 +531,14 @@ function ArtworkEditor({
           <div className="flex items-center justify-end gap-2 mt-5 pt-4 border-t border-outline-variant/40">
             <button
               onClick={() => submit(false)}
-              disabled={busy}
+              disabled={busy || uploading}
               className="px-4 py-2.5 rounded-lg bg-surface-container text-on-surface-variant text-xs font-bold hover:bg-surface-container-high transition disabled:opacity-60"
             >
               ذخیره پیش‌نویس
             </button>
             <button
               onClick={() => submit(true)}
-              disabled={busy}
+              disabled={busy || uploading}
               className="px-6 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition shadow-sm flex items-center gap-2 disabled:opacity-60"
             >
               <MSymbol name="publish" size={16} />

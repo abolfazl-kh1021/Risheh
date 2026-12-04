@@ -68,6 +68,9 @@ jobs:
           bunx prisma generate
           bunx prisma migrate deploy
 
+      - name: Python — syntax check for Windows local agent
+        run: python -m compileall -q desktop_agent
+
       - name: Lint
         run: bun run lint
 
