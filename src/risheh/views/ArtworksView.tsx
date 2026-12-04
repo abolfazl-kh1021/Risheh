@@ -295,40 +295,102 @@ function ArtworkEditor({
   const [galleryIndex, setGalleryIndex] = useState(0);
   const [uploading, setUploading] = useState(false);
 
-  // Smart upload → /api/upload (sharp → WebP q80, originals kept private)
+  // Direct-to-R2 upload: the browser sends image bytes to storage, not through Vercel.
   const uploadFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    const selected = Array.from(files).slice(0, 8 - form.images.length);
+    if (!selected.length) return;
     setUploading(true);
-    const added: string[] = [];
-    for (const file of Array.from(files).slice(0, 8 - form.images.length)) {
-      try {
-        const fd = new FormData();
-        fd.append("file", file);
-        const res = await fetch("/api/upload", { method: "POST", body: fd });
-        const json = (await res.json()) as { ok: boolean; path?: string; error?: string; aiProcessed?: boolean };
-        if (json.ok && json.path) {
-          added.push(json.path);
-          if (!json.aiProcessed) {
-            toast({
-              title: "تصویر ذخیره شد",
-              description: "پردازش استودیویی در دسترس نبود؛ نسخه اصلی حفظ شد و تصویر فشرده‌شده استفاده می‌شود.",
-            });
-          }
-        } else {
-          toast({ title: "بارگذاری ناموفق", description: json.error ?? "خطای نامشخص", variant: "destructive" });
-        }
-      } catch {
-        toast({ title: "بارگذاری ناموفق", description: "اتصال به سرور برقرار نشد.", variant: "destructive" });
-      }
-    }
-    if (added.length) {
-      setForm((f) => (f.images.length + added.length <= 8 ? { ...f, images: [...f.images, ...added] } : f));
-      toast({
-        title: "استودیوی هوشمند ریشه",
-        description: "تصاویر بارگذاری شدند؛ در صورت فعال بودن سرویس، پس‌زمینه استودیویی روی همه تصاویر اعمال شده است. اصل تصاویر نیز محفوظ است.",
+
+    const uploadOne = async (file: File): Promise<{ assetId: string; imagePath: string } | null> => {
+      const createResponse = await fetch("/api/image-studio/uploads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contentType: file.type, size: file.size, fileName: file.name }),
       });
+      const created = await createResponse.json() as { ok: boolean; assetId?: string; uploadUrl?: string; imagePath?: string; error?: string };
+      if (!createResponse.ok || !created.ok || !created.assetId || !created.uploadUrl || !created.imagePath) {
+        throw new Error(created.error || "ساخت لینک آپلود ناموفق بود.");
+      }
+
+      const putResponse = await fetch(created.uploadUrl, {
+        method: "PUT",
+        headers: { "Content-Type": file.type },
+        body: file,
+      });
+      if (!putResponse.ok) throw new Error("ارسال فایل به فضای ذخیره‌سازی ناموفق بود.");
+
+      const completeResponse = await fetch("/api/image-studio/uploads/" + created.assetId + "/complete", { method: "POST" });
+      const completed = await completeResponse.json() as { ok: boolean; error?: string };
+      if (!completeResponse.ok || !completed.ok) throw new Error(completed.error || "ثبت تصویر در صف پردازش ناموفق بود.");
+
+      return {
+        assetId: created.assetId,
+        imagePath: created.imagePath + "?v=" + Date.now(),
+      };
+    };
+
+    try {
+      const settled = await Promise.all(selected.map(async (file) => {
+        try {
+          return await uploadOne(file);
+        } catch (error) {
+          toast({
+            title: "بارگذاری ناموفق",
+            description: error instanceof Error ? error.message : "خطای نامشخص",
+            variant: "destructive",
+          });
+          return null;
+        }
+      }));
+      const uploaded = settled.filter((item): item is { assetId: string; imagePath: string } => item !== null);
+
+      if (!uploaded.length) return;
+      setForm((current) => ({
+        ...current,
+        images: [...current.images, ...uploaded.map((item) => item.imagePath)].slice(0, 8),
+      }));
+      toast({
+        title: "تصاویر در صف پردازش قرار گرفتند",
+        description: "فایل‌ها مستقیم در فضای ابری ذخیره شده‌اند؛ اکنون استودیوی ریشه در حال آماده‌سازی پس‌زمینه‌هاست.",
+      });
+
+      const waitForReady = async (assetId: string) => {
+        const startedAt = Date.now();
+        while (Date.now() - startedAt < 6 * 60 * 1000) {
+          try {
+            const response = await fetch("/api/image-studio/assets/" + assetId, { cache: "no-store" });
+            const json = await response.json() as { ok: boolean; asset?: { status: string } };
+            const status = json.asset?.status;
+            if (json.ok && (status === "READY_FOR_REVIEW" || status === "APPROVED")) return true;
+            if (status === "FAILED" || status === "REJECTED") return false;
+          } catch {
+            // A transient polling failure must not cancel the queued job.
+          }
+          await new Promise((resolve) => setTimeout(resolve, 2500));
+        }
+        return false;
+      };
+
+      const ready = await Promise.all(uploaded.map((item) => waitForReady(item.assetId)));
+      const failedPaths = uploaded.filter((_, index) => !ready[index]).map((item) => item.imagePath);
+      if (failedPaths.length) {
+        setForm((current) => ({ ...current, images: current.images.filter((image) => !failedPaths.includes(image)) }));
+        toast({
+          title: "برخی تصاویر آماده نشدند",
+          description: "پردازش تعدادی از عکس‌ها با خطا یا وقفه روبه‌رو شد؛ آن‌ها را دوباره بارگذاری کنید.",
+          variant: "destructive",
+        });
+      }
+      if (ready.some(Boolean)) {
+        toast({
+          title: "پردازش هوشمند کامل شد",
+          description: "خروجی‌ها آماده بررسی مدیریت هستند. تا تایید مدیر، نسخه‌ی اصلی و خروجی عمومی نمی‌شوند.",
+        });
+      }
+    } finally {
+      setUploading(false);
     }
-    setUploading(false);
   };
 
   const activeImage = form.images[galleryIndex];
@@ -427,10 +489,10 @@ function ArtworkEditor({
                     )}
                   >
                     <MSymbol name="cloud_upload" size={15} />
-                    {uploading ? "در حال فشرده‌سازی…" : "بارگذاری از دستگاه"}
+                    {uploading ? "ارسال و پردازش تصاویر…" : "بارگذاری از دستگاه"}
                     <input
                       type="file"
-                      accept="image/jpeg,image/png,image/webp,image/avif"
+                      accept="image/jpeg,image/png,image/webp"
                       multiple
                       hidden
                       onChange={(e) => {
@@ -478,14 +540,14 @@ function ArtworkEditor({
           <div className="flex items-center justify-end gap-2 mt-5 pt-4 border-t border-outline-variant/40">
             <button
               onClick={() => submit(false)}
-              disabled={busy}
+              disabled={busy || uploading}
               className="px-4 py-2.5 rounded-lg bg-surface-container text-on-surface-variant text-xs font-bold hover:bg-surface-container-high transition disabled:opacity-60"
             >
               ذخیره پیش‌نویس
             </button>
             <button
               onClick={() => submit(true)}
-              disabled={busy}
+              disabled={busy || uploading}
               className="px-6 py-2.5 rounded-lg bg-primary text-on-primary text-xs font-bold hover:bg-primary-container transition shadow-sm flex items-center gap-2 disabled:opacity-60"
             >
               <MSymbol name="publish" size={16} />
