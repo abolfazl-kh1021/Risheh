@@ -51,7 +51,7 @@ REDIS_REST_URL/TOKEN باید به همان Redis database اشاره کند ک�
 - هر replica یک job را در هر زمان پردازش می‌کند. برای ظرفیت بیشتر می‌توان تعداد replica را زیاد کرد.
 
 **3) Redis**
-- یک Redis سازگار با Redis Lists ایجاد کن (برای نمونه Upstash Redis یا Redis در Railway).
+- یک Redis سازگار با Redis Streams ایجاد کن (برای نمونه Upstash Redis یا Redis در Railway).
 - آدرس REST و token را به Vercel بده؛ آدرس TCP/TLS همان دیتابیس را به Worker بده.
 - اگر Redis در Railway ساخته شده، برای Next.js روی Vercel باید آدرس TCP/TLS قابل دسترس عمومی و امن آن را استفاده کنی؛ استفاده از Upstash به‌خاطر REST API برای Vercel ساده‌تر است.
 
