@@ -127,29 +127,31 @@ export function Product3DViewer({ src, title, poster, onClose }: Props) {
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-[80] bg-[#071f1c]/97 backdrop-blur-md flex flex-col">
+    <div className="fixed inset-0 z-[80] bg-brand-paleBg/95 backdrop-blur-sm flex items-center justify-center overflow-y-auto p-3 sm:p-5">
+      <div className="w-full max-w-[980px] max-h-[calc(100vh-24px)] rounded-3xl overflow-hidden border border-brand-borderTone bg-surface-container-lowest shadow-2xl flex flex-col">
       {/* Header */}
-      <div className="flex items-center justify-between gap-3 px-3 sm:px-5 py-3 bg-[#082622]/90 border-b border-white/10">
+      <div className="flex items-center justify-between gap-3 px-3 sm:px-5 py-3 bg-primary text-on-primary border-b border-outline-variant/40">
         <div className="min-w-0">
           <p className="text-white text-sm font-bold truncate flex items-center gap-2">
-            <MSymbol name="view_in_ar" size={18} className="text-brand-lightGold" />
+            <MSymbol name="view_in_ar" size={18} className="text-tertiary-fixed-dim" />
             مدل سه‌بعدی ۳۶۰ درجه — {title}
           </p>
-          <p className="text-[11px] text-white/60 mt-0.5">
+          <p className="text-[11px] text-on-surface-variant mt-0.5">
             مدل حجمی واقعی ساخته‌شده در استودیوی ریشه؛ برای چرخاندن بکشید، برای بزرگ‌نمایی اسکرول یا دو انگشت را باز کنید.
           </p>
         </div>
         <button
           onClick={onClose}
-          aria-label="بستن نمای سه‌بعدی"
-          className="w-10 h-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0 transition"
+          aria-label="بازگشت به جزئیات محصول"
+          className="min-h-10 rounded-xl bg-surface-container text-primary hover:bg-surface-container-high px-3 flex items-center justify-center gap-2 shrink-0 transition"
         >
-          <MSymbol name="close" />
+          <MSymbol name="arrow_back" size={18} />
+          <span className="text-xs font-bold">بازگشت به جزئیات محصول</span>
         </button>
       </div>
 
       {/* Stage */}
-      <div ref={containerRef} className="relative flex-1 overflow-hidden">
+      <div ref={containerRef} className="relative flex-1 min-h-[420px] h-[min(72vh,680px)] overflow-hidden bg-gradient-to-br from-surface-container-lowest via-brand-paleBg to-surface-container">
         {!ready && !failed && (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
             {poster && (
@@ -159,12 +161,12 @@ export function Product3DViewer({ src, title, poster, onClose }: Props) {
                 className="w-[min(60vw,320px)] rounded-2xl shadow-2xl opacity-80 ring-1 ring-white/15"
               />
             )}
-            <div className="flex items-center gap-2 text-white/80 text-xs">
+            <div className="flex items-center gap-2 text-on-surface-variant text-xs">
               <span className="w-4 h-4 rounded-full border-2 border-white/30 border-t-brand-lightGold animate-spin" />
               در حال بارگذاری مدل سه‌بعدی…
             </div>
             {slowHint && (
-              <p className="text-[11px] text-white/50 max-w-xs text-center leading-relaxed">
+              <p className="text-[11px] text-outline max-w-xs text-center leading-relaxed">
                 اگر بارگذاری طول کشید، اینترنت قطع یا کند است؛ مدل‌های GLB ریشه در اولین بازدید دانلود و
                 سپس در حافظه مرورگر نگهداری می‌شوند.
               </p>
@@ -176,7 +178,7 @@ export function Product3DViewer({ src, title, poster, onClose }: Props) {
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
             <MSymbol name="error" size={40} className="text-error" />
             <p className="text-white text-sm font-bold">بارگذاری موتور نمایش سه‌بعدی ناموفق بود</p>
-            <p className="text-white/60 text-xs max-w-sm leading-relaxed">
+            <p className="text-on-surface-variant text-xs max-w-sm leading-relaxed">
               این بخش برای نمایش مدل به کتابخانه model-viewer گوگل نیاز دارد. لطفاً اتصال اینترنت را بررسی
               کنید و دوباره تلاش کنید.
             </p>
@@ -222,7 +224,7 @@ export function Product3DViewer({ src, title, poster, onClose }: Props) {
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-6 text-center">
             <MSymbol name="error" size={38} className="text-error" />
             <p className="text-white text-sm font-bold">نمایش مدل ناموفق بود</p>
-            <p className="text-white/60 text-xs">
+            <p className="text-on-surface-variant text-xs">
               فایل مدل ممکن است خراب باشد؛ واحد فنی ریشه مطلع شده است.
             </p>
           </div>
@@ -230,7 +232,7 @@ export function Product3DViewer({ src, title, poster, onClose }: Props) {
 
         {/* rotation hint overlay */}
         {ready && !erroredModel && (
-          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 text-white/70 text-[11px] bg-[#07221e]/70 rounded-full px-4 py-2 ring-1 ring-white/10 pointer-events-none">
+          <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-1.5 text-primary text-[11px] bg-surface-container-lowest/90 rounded-full px-4 py-2 ring-1 ring-outline-variant/50 pointer-events-none">
             <MSymbol name="swipe_right_alt" size={15} />
             بکشید تا محصول را از هر زاویه ببینید
           </div>
@@ -238,14 +240,14 @@ export function Product3DViewer({ src, title, poster, onClose }: Props) {
       </div>
 
       {/* Controls */}
-      <div className="flex items-center justify-center gap-2 pb-5 pt-1 bg-transparent">
+      <div className="flex items-center justify-center gap-2 px-4 pb-4 pt-3 bg-surface-container-low">
         <button
           onClick={() => setAutoRotate((v) => !v)}
           className={cn(
             "rounded-full px-5 py-2.5 text-xs font-bold flex items-center gap-2 transition shadow-lg",
             autoRotate
-              ? "bg-brand-gold text-brand-darkTeal hover:bg-brand-lightGold"
-              : "bg-white/10 text-white hover:bg-white/20"
+              ? "bg-tertiary-fixed-dim text-on-tertiary-fixed-variant hover:brightness-105"
+              : "bg-surface-container text-primary hover:bg-surface-container-high"
           )}
         >
           <MSymbol name={autoRotate ? "pause_circle" : "play_circle"} size={17} />
@@ -253,11 +255,12 @@ export function Product3DViewer({ src, title, poster, onClose }: Props) {
         </button>
         <button
           onClick={() => viewerRef.current?.dispatchEvent(new Event("resetTurntableRotation"))}
-          className="rounded-full bg-white/10 hover:bg-white/20 text-white px-5 py-2.5 text-xs font-bold flex items-center gap-2 transition"
+          className="rounded-full bg-surface-container text-primary hover:bg-surface-container-high px-5 py-2.5 text-xs font-bold flex items-center gap-2 transition"
         >
           <MSymbol name="restart_alt" size={16} />
           بازگشت به زاویه اول
         </button>
+      </div>
       </div>
     </div>
   );
