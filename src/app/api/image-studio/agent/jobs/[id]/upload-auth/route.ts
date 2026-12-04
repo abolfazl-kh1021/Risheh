@@ -20,7 +20,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       ok: true,
       ...createImageKitUploadAuth(600),
       folder: "/risheh/processed/" + id,
-      fileName: id + "-studio-" + Date.now() + ".webp",
+      fileName: id + "-studio.webp",
       isPrivateFile: true,
       uploadUrl: "https://upload.imagekit.io/api/v1/files/upload",
     }, { headers: { "Cache-Control": "no-store" } });
