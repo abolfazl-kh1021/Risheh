@@ -33,16 +33,18 @@ REDIS_REST_URL/TOKEN باید به همان Redis database اشاره کند ک�
 از GitHub repo همین پروژه سه سرویس بساز:
 
 **1) image-studio**
-- Builder: Dockerfile
-- Dockerfile path: python/image_studio/Dockerfile
+- Source repository: Risheh GitHub repository
+- Build → Dockerfile path (Railway service variable): `RAILWAY_DOCKERFILE_PATH=python/image_studio/Dockerfile`
+- No public domain is required; leave the service on private networking.
 - Service variables: IMAGE_STUDIO_TOKEN و U2NET_HOME=/models
 - یک Volume پایدار به مسیر /models متصل کن تا مدل U2Net در هر redeploy دوباره دانلود نشود.
 - سرویس را عمومی نکن؛ Worker باید از Railway private networking به آن دسترسی داشته باشد.
 
 **2) image-worker**
-- Builder: Dockerfile
-- Dockerfile path: python/image_studio/Dockerfile
-- Start command: python worker.py
+- Source repository: Risheh GitHub repository
+- Build → Dockerfile path (Railway service variable): `RAILWAY_DOCKERFILE_PATH=python/image_studio/Dockerfile`
+- Start command: `python worker.py` (this overrides the Dockerfile CMD)
+- No public domain is required.
 - Variables: REDIS_URL, IMAGE_STUDIO_URL, IMAGE_STUDIO_TOKEN, APP_BASE_URL, R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY.
 - مقدار IMAGE_STUDIO_URL را آدرس خصوصی سرویس FastAPI قرار بده، برای مثال http://image-studio.railway.internal:8000.
 - مقدار APP_BASE_URL را آدرس اصلی سایت روی Vercel قرار بده.
@@ -59,6 +61,19 @@ REDIS_REST_URL/TOKEN باید به همان Redis database اشاره کند ک�
 - یک S3 API token با مجوز Object Read & Write فقط برای همان bucket بساز.
 - Account ID، Access Key ID، Secret Access Key و نام bucket را در محیط‌های بالا ثبت کن.
 - CORS bucket را طوری تنظیم کن که فقط دامنه‌های واقعی سایت اجازه‌ی PUT داشته باشند؛ مجازها: فقط PUT؛ headerهای مجاز: Content-Type؛ header پاسخ قابل‌خواندن: ETag. درخواست HEAD از Vercel به R2 است و به CORS مرورگر مربوط نیست.
+- نمونه‌ی policy برای دامنه‌ی سایت و localhost توسعه (دامنه‌ها را با دامنه‌های واقعی خودت جایگزین کن):
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://YOUR-DOMAIN.COM", "http://localhost:3000"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["Content-Type"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
 - برای Preview و دریافت تصویر لازم نیست bucket را public کنی، چون سایت URLهای امضاشده می‌سازد.
 
 ## دیتابیس
