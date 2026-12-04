@@ -264,7 +264,7 @@ model Order {
   tracking     TrackingEvent[]
   discountCode DiscountCode? @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
   certificates OwnershipCertificate[]
-  disputes     DeliveryDispute[]
+  dispute       DeliveryDispute?
 
   @@index([buyerId])
   @@map("orders")

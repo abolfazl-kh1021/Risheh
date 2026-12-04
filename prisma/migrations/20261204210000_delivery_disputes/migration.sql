@@ -1,6 +1,16 @@
 ALTER TABLE "orders"
 ADD COLUMN "deliveredAt" TIMESTAMP(3);
 
+-- Preserve the delivery event time for existing delivered orders.
+UPDATE "orders" AS o
+SET "deliveredAt" = COALESCE(
+  (SELECT MIN(t."createdAt") FROM "tracking_events" AS t
+   WHERE t."orderId" = o."id" AND t."status" = 'DELIVERED'),
+  o."updatedAt"
+)
+WHERE o."status" = 'DELIVERED';
+
+
 CREATE TABLE "delivery_disputes" (
     "id" TEXT NOT NULL,
     "orderId" TEXT NOT NULL,

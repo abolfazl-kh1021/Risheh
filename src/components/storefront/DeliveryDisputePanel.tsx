@@ -58,13 +58,42 @@ export function DeliveryDisputePanel({ order, enabled, onSubmitted }: Props) {
     }
     setBusy(true);
     try {
-      const payload = new FormData();
-      payload.append("name", name);
-      payload.append("phone", phone);
-      payload.append("issueType", issueType);
-      payload.append("description", description);
-      payload.append("image", image);
-      const response = await fetch("/api/orders/" + encodeURIComponent(order.id) + "/dispute", { method: "POST", body: payload });
+      const endpoint = "/api/orders/" + encodeURIComponent(order.id) + "/dispute";
+      const authResponse = await fetch(endpoint + "/uploads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ contentType: image.type, size: image.size }),
+      });
+      const auth = await authResponse.json() as {
+        ok?: boolean; token?: string; expire?: number; signature?: string; publicKey?: string;
+        folder?: string; fileName?: string; uploadUrl?: string; error?: string;
+      };
+      if (!authResponse.ok || !auth.ok || !auth.token || !auth.expire || !auth.signature || !auth.publicKey || !auth.folder || !auth.fileName || !auth.uploadUrl) {
+        throw new Error(auth.error || "دریافت مجوز امن بارگذاری تصویر ناموفق بود.");
+      }
+
+      const uploadForm = new FormData();
+      uploadForm.append("file", image);
+      uploadForm.append("fileName", auth.fileName);
+      uploadForm.append("publicKey", auth.publicKey);
+      uploadForm.append("token", auth.token);
+      uploadForm.append("expire", String(auth.expire));
+      uploadForm.append("signature", auth.signature);
+      uploadForm.append("folder", auth.folder);
+      uploadForm.append("isPrivateFile", "true");
+      uploadForm.append("useUniqueFileName", "false");
+      const imageResponse = await fetch(auth.uploadUrl, { method: "POST", body: uploadForm });
+      const uploaded = await imageResponse.json() as { fileId?: string; error?: { message?: string } | string; message?: string };
+      if (!imageResponse.ok || !uploaded.fileId) {
+        const imageError = typeof uploaded.error === "string" ? uploaded.error : uploaded.error?.message;
+        throw new Error(imageError || uploaded.message || "بارگذاری عکس در فضای امن ناموفق بود.");
+      }
+
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, phone, issueType, description, fileId: uploaded.fileId, fileName: auth.fileName }),
+      });
       const result = await response.json() as { ok?: boolean; message?: string; error?: string };
       if (!response.ok || !result.ok) throw new Error(result.error || "ثبت اعتراض ناموفق بود.");
       toast({ title: "اعتراض ثبت شد", description: result.message || "مدیریت ریشه درخواست را بررسی می‌کند و با شما تماس می‌گیرد." });

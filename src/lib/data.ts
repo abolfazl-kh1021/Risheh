@@ -119,7 +119,7 @@ export function mapOrder(o: Prisma.OrderGetPayload<{
     tracking: true;
     payments: true;
     certificates: true;
-    disputes: true;
+    dispute: true;
   };
 }>): OrderDTO {
   return {
@@ -137,16 +137,16 @@ export function mapOrder(o: Prisma.OrderGetPayload<{
     total: o.total,
     status: o.status,
     deliveredAt: o.deliveredAt?.toISOString() ?? null,
-    deliveryDispute: o.disputes[0]
+    deliveryDispute: o.dispute
       ? {
-          id: o.disputes[0].id,
-          issueType: o.disputes[0].issueType,
-          description: o.disputes[0].description,
-          buyerName: o.disputes[0].buyerName,
-          buyerPhone: o.disputes[0].buyerPhone,
-          status: o.disputes[0].status,
-          adminNote: o.disputes[0].adminNote,
-          createdAt: o.disputes[0].createdAt.toISOString(),
+          id: o.dispute.id,
+          issueType: o.dispute.issueType,
+          description: o.dispute.description,
+          buyerName: o.dispute.buyerName,
+          buyerPhone: o.dispute.buyerPhone,
+          status: o.dispute.status,
+          adminNote: o.dispute.adminNote,
+          createdAt: o.dispute.createdAt.toISOString(),
         }
       : null,
     createdAt: o.createdAt.toISOString(),
@@ -351,7 +351,7 @@ export async function loadAppData(): Promise<AppData> {
           payments: true,
           certificates: true,
 
-          disputes: true,
+          dispute: true,
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -391,7 +391,7 @@ export async function loadAppData(): Promise<AppData> {
           payments: true,
           certificates: true,
 
-          disputes: true,
+          dispute: true,
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -497,7 +497,7 @@ export async function loadAppData(): Promise<AppData> {
             payments: true,
             certificates: true,
 
-            disputes: true,
+            dispute: true,
           },
           orderBy: { createdAt: "desc" },
         }),
