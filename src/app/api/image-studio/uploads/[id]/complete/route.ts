@@ -28,7 +28,16 @@ export async function POST(_req: NextRequest, context: { params: Promise<{ id: s
       return NextResponse.json({ ok: false, error: "حجم تصویر معتبر نیست." }, { status: 413 });
     }
 
-    await db.imageStudioAsset.update({ where: { id }, data: { status: "QUEUED", originalBytes: actualSize, errorMessage: null } });
+    // Atomically claim the UPLOADING asset so two concurrent completion
+    // callbacks cannot enqueue the same image twice.
+    const claimed = await db.imageStudioAsset.updateMany({
+      where: { id, status: "UPLOADING" },
+      data: { status: "QUEUED", originalBytes: actualSize, errorMessage: null },
+    });
+    if (claimed.count === 0) {
+      const current = await db.imageStudioAsset.findUnique({ where: { id }, select: { status: true } });
+      return NextResponse.json({ ok: true, status: current?.status || "QUEUED" });
+    }
     try {
       if (!asset.processedKey) throw new Error("Processed image key is missing.");
       await enqueueImageProcessing({
@@ -38,7 +47,10 @@ export async function POST(_req: NextRequest, context: { params: Promise<{ id: s
         contentType: asset.contentType,
       });
     } catch (queueError) {
-      await db.imageStudioAsset.update({ where: { id }, data: { status: "FAILED", errorMessage: "صف پردازش در دسترس نیست؛ دوباره تلاش کنید." } });
+      await db.imageStudioAsset.updateMany({
+        where: { id, status: "QUEUED" },
+        data: { status: "FAILED", errorMessage: "صف پردازش در دسترس نیست؛ دوباره تلاش کنید." },
+      });
       throw queueError;
     }
     return NextResponse.json({ ok: true, status: "QUEUED", imagePath: "/api/image-studio/assets/" + id + "/image" });
