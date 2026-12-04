@@ -1,13 +1,23 @@
 import hmac
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
-from processor import MAX_UPLOAD_BYTES, process_product_image
+from processor import MAX_UPLOAD_BYTES, process_product_image, warm_up_model
 
-app = FastAPI(title="Risheh Image Studio", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Load/download U2Net before accepting jobs so the first seller upload
+    # does not pay the model initialization and download cost.
+    await run_in_threadpool(warm_up_model)
+    yield
+
+
+app = FastAPI(title="Risheh Image Studio", version="1.0.0", lifespan=lifespan)
 TOKEN = os.getenv("IMAGE_STUDIO_TOKEN", "")
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
