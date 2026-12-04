@@ -1,115 +1,189 @@
-# ریشه — راه‌اندازی پردازش غیرهم‌زمان تصاویر محصول
+# استودیوی تصاویر هوشمند ریشه — معماری محلی و رایگان
 
-این پیاده‌سازی برای محیط واقعی از این مسیر استفاده می‌کند:
+## معماری فعلی
 
-1. Next.js روی Vercel فقط مجوز کوتاه‌عمر آپلود می‌سازد.
-2. مرورگر فروشنده فایل اصلی را مستقیم با HTTP PUT به یک bucket خصوصی در Cloudflare R2 می‌فرستد.
-3. Next.js شناسه‌ی تصویر را در PostgreSQL ثبت می‌کند و یک job کوچک در Redis قرار می‌دهد.
-4. Worker روی Railway job را می‌خواند، فایل اصلی را از R2 می‌گیرد و به FastAPI می‌فرستد.
-5. FastAPI با rembg/U2Net سوژه را جدا می‌کند و پس‌زمینه‌ی استودیویی خنثی می‌سازد؛ کانواس خروجی 1600×1600 و WebP بدون اتلاف است و RGB خود محصول به‌صورت عمدی color-grade یا sharpen نمی‌شود.
-6. Worker خروجی WebP را در R2 ذخیره می‌کند و وضعیت تصویر را به READY_FOR_REVIEW تغییر می‌دهد.
-7. مدیر در «استودیوی تصاویر هوشمند» عکس اصلی و خروجی را کنار هم می‌بیند و می‌تواند خروجی، اصل یا هیچ‌کدام را تایید کند.
-8. مسیر عمومی تصویر فقط بعد از تایید مدیر، نسخه‌ی انتخاب‌شده را با URL امضاشده‌ی کوتاه‌عمر در اختیار بازدیدکنندگان قرار می‌دهد.
+- **سایت و API:** Next.js روی Vercel
+- **صف و وضعیت jobها:** PostgreSQL فعلی ریشه (جدول `image_studio_assets`)
+- **ذخیره‌سازی:** ImageKit Free؛ عکس اصلی و خروجی هر دو به‌صورت Private File
+- **پردازش:** برنامه دسکتاپ Windows با Python، rembg و U2Net/U2NetP روی CPU
+- **تأیید نهایی:** بخش «استودیوی تصاویر هوشمند» در پنل مدیریت
 
-## متغیرهای محیطی
+در این معماری برای پردازش تصویر نیازی به Railway، Redis، Cloudflare R2، Docker یا باز کردن پورت ورودی روی کامپیوتر مدیر نیست. برنامه محلی فقط اتصال HTTPS خروجی به سایت و ImageKit برقرار می‌کند.
 
-### Vercel (Project → Settings → Environment Variables)
+## جریان کار
 
-- DATABASE_URL: آدرس pooled PostgreSQL.
-- DIRECT_DATABASE_URL: آدرس مستقیم PostgreSQL برای migration.
-- AUTH_SECRET: راز نشست‌های سایت.
-- R2_ACCOUNT_ID
-- R2_BUCKET_NAME
-- R2_ACCESS_KEY_ID
-- R2_SECRET_ACCESS_KEY
-- REDIS_REST_URL
-- REDIS_REST_TOKEN
-- IMAGE_STUDIO_TOKEN (همان secret در هر سه سرویس: Vercel، FastAPI و Worker)
-- IMAGE_STUDIO_QUEUE_KEY (اختیاری؛ باید با مقدار Worker یکسان باشد، پیش‌فرض در کد یکسان است)
+1. فروشنده یک یا چند عکس را در صفحه ثبت یا ویرایش اثر انتخاب می‌کند.
+2. Vercel یک مجوز کوتاه‌عمر ImageKit تولید می‌کند. کلید خصوصی ImageKit هرگز به مرورگر فرستاده نمی‌شود.
+3. مرورگر عکس اصلی را مستقیماً به ImageKit آپلود می‌کند و آن را به‌عنوان Private File ذخیره می‌کند.
+4. API سایت، شناسه و مسیر فایل را اعتبارسنجی می‌کند و وضعیت asset را در PostgreSQL به `QUEUED` تغییر می‌دهد.
+5. برنامه Windows با توکن اختصاصی خودش صف PostgreSQL را بررسی می‌کند و در هر نوبت یک job را به‌صورت اتمیک claim می‌کند.
+6. برنامه تصویر اصلی را از لینک موقت می‌گیرد، با CPU و مدل انتخاب‌شده سوژه را جدا می‌کند و پس‌زمینه خنثی استودیویی می‌سازد.
+7. خروجی WebP به‌صورت Private File در پوشه جداگانه ImageKit آپلود می‌شود. API سایت شناسه فایل و وضعیت خصوصی بودن آن را بررسی می‌کند و وضعیت را به `READY_FOR_REVIEW` تغییر می‌دهد.
+8. مدیر در پنل، تصویر اصلی و خروجی را کنار هم می‌بیند و می‌تواند خروجی یا تصویر اصلی را تأیید کند یا تصویر را رد کند.
+9. مسیر عمومی تصاویر فقط بعد از تأیید مدیر نسخه انتخاب‌شده را با URL امضاشده نمایش می‌دهد.
 
-در Vercel نیازی به IMAGE_STUDIO_URL یا REDIS_URL نیست؛ درخواست پردازش از خود Vercel اجرا نمی‌شود و Redis از REST API فراخوانی می‌شود.
-REDIS_REST_URL/TOKEN باید به همان Redis database اشاره کند که REDIS_URL در Worker به آن متصل است.
+## پلن رایگان ImageKit
 
-### Railway — سرویس‌ها
+پلن Free طبق صفحه قیمت‌گذاری ImageKit دارای سهمیه رایگان ماهانه است. در زمان نگارش این راهنما، سهمیه اعلام‌شده شامل 3GB فضای ذخیره‌سازی و 20GB پهنای باند ماهانه است. با رسیدن به سقف پلن رایگان، قابلیت‌های آپلود یا تحویل رسانه متوقف می‌شوند؛ این معماری برای جلوگیری از هزینه ناخواسته از فضای ذخیره‌سازی پولی یا مصرف خودکار فراتر از سهمیه استفاده نمی‌کند.
 
-از GitHub repo همین پروژه دو سرویس پردازشی و یک سرویس Redis بساز. نکته‌ی مهم: سرویس‌های `image-studio` و `image-worker` باید در **یک Railway project و یک environment یکسان** باشند تا آدرس خصوصی `.railway.internal` بین آن‌ها resolve شود.
+قیمت و سقف‌ها ممکن است تغییر کنند؛ پیش از راه‌اندازی صفحه رسمی را بررسی کن:
+- https://imagekit.io/plans/
 
-**1) image-studio**
-- Source repository: Risheh GitHub repository
-- Build → Dockerfile path (Railway service variable): `RAILWAY_DOCKERFILE_PATH=python/image_studio/Dockerfile`
-- No public domain is required; leave the service on private networking.
-- Service variables: IMAGE_STUDIO_TOKEN و U2NET_HOME=/models
-- یک Volume پایدار به مسیر /models متصل کن تا مدل U2Net در هر redeploy دوباره دانلود نشود.
-- سرویس را عمومی نکن؛ Worker باید از Railway private networking به آن دسترسی داشته باشد.
+## 1) تنظیم ImageKit
 
-**2) image-worker**
-- Source repository: Risheh GitHub repository
-- Build → Dockerfile path (Railway service variable): `RAILWAY_DOCKERFILE_PATH=python/image_studio/Dockerfile`
-- Start command: `python worker.py` (this overrides the Dockerfile CMD)
-- No public domain is required.
-- Variables: REDIS_URL, IMAGE_STUDIO_URL, IMAGE_STUDIO_TOKEN, APP_BASE_URL, R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY.
-- Optional queue tuning variables: IMAGE_STUDIO_QUEUE_KEY, IMAGE_STUDIO_QUEUE_GROUP, IMAGE_STUDIO_MAX_ATTEMPTS (default 3), IMAGE_STUDIO_RECLAIM_IDLE_MS (default 1800000 / 30 minutes).
-- مقدار IMAGE_STUDIO_URL را آدرس خصوصی سرویس FastAPI قرار بده، برای مثال http://image-studio.railway.internal:8000.
-- مقدار APP_BASE_URL را آدرس اصلی سایت روی Vercel قرار بده.
-- هر replica یک job را در هر زمان پردازش می‌کند. برای ظرفیت بیشتر می‌توان تعداد replica را زیاد کرد.
+1. در ImageKit حساب بساز و پلن Free را انتخاب کن.
+2. از Developer options / API keys، مقدارهای زیر را بردار:
+   - Public Key
+   - Private Key
+   - URL Endpoint
+3. هیچ‌وقت Private Key را در React، فایل exe، GitHub یا مرورگر قرار نده. فقط در متغیرهای محیطی سمت سرور Vercel ثبت شود.
+4. فایل‌ها با مسیرهای زیر ذخیره می‌شوند:
+   - عکس اصلی: `/risheh/originals/<seller-id>/<asset-id>-original.<ext>`
+   - خروجی: `/risheh/processed/<asset-id>/<asset-id>-studio-<timestamp>.webp`
+5. هر دو نوع فایل به‌صورت Private File بارگذاری می‌شوند. Bucket یا مسیرها را Public نکن.
 
-**3) Redis**
-- یک Redis سازگار با Redis Streams ایجاد کن (برای نمونه Upstash Redis یا Redis در Railway).
-- آدرس REST و token را به Vercel بده؛ آدرس TCP/TLS همان دیتابیس را به Worker بده.
-- اگر Redis در Railway ساخته شده، برای Next.js روی Vercel باید آدرس TCP/TLS قابل دسترس عمومی و امن آن را استفاده کنی؛ استفاده از Upstash به‌خاطر REST API برای Vercel ساده‌تر است.
+## 2) تنظیم Vercel
 
-## Cloudflare R2 و CORS
+در Project → Settings → Environment Variables برای Production و Preview (در صورت نیاز) این متغیرها را اضافه کن:
 
-- یک bucket خصوصی با نام دلخواه بساز.
-- یک S3 API token با مجوز Object Read & Write فقط برای همان bucket بساز.
-- Account ID، Access Key ID، Secret Access Key و نام bucket را در محیط‌های بالا ثبت کن.
-- CORS bucket را طوری تنظیم کن که فقط دامنه‌های واقعی سایت اجازه‌ی PUT داشته باشند؛ مجازها: فقط PUT؛ headerهای مجاز: Content-Type؛ header پاسخ قابل‌خواندن: ETag. درخواست HEAD از Vercel به R2 است و به CORS مرورگر مربوط نیست.
-- نمونه‌ی policy برای دامنه‌ی سایت و localhost توسعه (دامنه‌ها را با دامنه‌های واقعی خودت جایگزین کن):
+| نام | مقدار |
+|---|---|
+| `IMAGEKIT_PUBLIC_KEY` | ImageKit Public Key |
+| `IMAGEKIT_PRIVATE_KEY` | ImageKit Private Key |
+| `IMAGEKIT_URL_ENDPOINT` | مثل `https://ik.imagekit.io/YOUR_IMAGEKIT_ID` |
+| `IMAGE_STUDIO_AGENT_TOKEN` | یک توکن تصادفی طولانی و محرمانه |
 
-```json
-[
-  {
-    "AllowedOrigins": ["https://YOUR-DOMAIN.COM", "http://localhost:3000"],
-    "AllowedMethods": ["PUT"],
-    "AllowedHeaders": ["Content-Type"],
-    "ExposeHeaders": ["ETag"],
-    "MaxAgeSeconds": 3600
-  }
-]
+برای تولید توکن در PowerShell:
+
+```powershell
+$bytes = New-Object byte[] 32
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$rng.GetBytes($bytes)
+[Convert]::ToBase64String($bytes)
 ```
-- برای Preview و دریافت تصویر لازم نیست bucket را public کنی، چون سایت URLهای امضاشده می‌سازد.
 
-## دیتابیس
+همین مقدار `IMAGE_STUDIO_AGENT_TOKEN` را بعداً یک‌بار در برنامه Windows وارد می‌کنی. لازم نیست متغیر دیگری برای Redis، R2 یا Railway ثبت کنی.
 
-Migration با نام 20261204190000_image_studio_assets باید روی PostgreSQL اجرا شود. پس از push شاخه به GitHub، در Vercel build pipeline فعلی prisma migrate deploy اجرا می‌شود. در محیط لوکال SQLite، bunx prisma db push بعد از انتخاب schema محلی را اجرا کن.
+پس از افزودن متغیرها، یک Deployment جدید از Vercel ایجاد کن تا Environment Variables روی نسخه جدید اعمال شوند.
 
-## اجرای لوکال با Docker Compose
+## 3) Migration دیتابیس
 
-1. مقادیر R2 و IMAGE_STUDIO_TOKEN را در فایل .env قرار بده.
-2. اجرا کن:
+Migration جدید:
+`20261204200000_imagekit_local_agent`
 
-\`\`\`bash
-docker compose -f docker-compose.yml -f docker-compose.image-studio.yml up --build -d
-\`\`\`
+روی Production PostgreSQL اجرا می‌شود. در پروژه فعلی، دستور `vercel-build` فایل schema مخصوص PostgreSQL را انتخاب و `prisma migrate deploy` را اجرا می‌کند. در نتیجه پس از Push شاخه و اجرای Deployment با Environment صحیح، migration از مسیر build پروژه اجرا خواهد شد.
 
-3. وضعیت سرویس‌ها:
+اگر migration را دستی اجرا می‌کنی، از اتصال مستقیم دیتابیس استفاده کن:
 
-\`\`\`bash
-docker compose -f docker-compose.yml -f docker-compose.image-studio.yml ps
-docker compose -f docker-compose.yml -f docker-compose.image-studio.yml logs -f image-worker
-\`\`\`
+```bash
+bunx prisma migrate deploy
+```
 
-در اجرای اولین job، مدل U2Net داخل volume دانلود می‌شود و ممکن است شروع اولین پردازش طولانی‌تر باشد.
+## 4) ساخت برنامه Windows
 
-## وضعیت‌ها و حفظ اصالت اثر
+دو روش وجود دارد.
 
-- UPLOADING → QUEUED → PROCESSING → READY_FOR_REVIEW
-- مدیر می‌تواند PROCESSED یا ORIGINAL را تایید کند؛ در این صورت وضعیت APPROVED می‌شود.
-- تصمیم رد، وضعیت REJECTED ایجاد می‌کند.
-- Worker با Redis Streams و consumer group کار می‌کند؛ پیام تا پایان موفق پردازش ACK نمی‌شود و پیام‌های باقی‌مانده در حالت pending پس از ۳۰ دقیقه توسط worker دیگری قابل claim هستند. خطاهای پردازش حداکثر سه بار retry می‌شوند؛ پس از آن FAILED ثبت می‌شود. در صورت شکست پردازش، مدیر می‌تواند عکس اصلی را مستقیماً بررسی و به‌عنوان fallback تایید کند.
-- فایل اصلی همیشه در مسیر خصوصی R2 باقی می‌ماند. RGB محصول به‌صورت عمدی تغییر رنگ، افزایش کنتراست یا شارپ‌سازی نمی‌شود؛ خروجی فقط ماسک جداسازی، تغییر اندازه‌ی متناسب و ترکیب روی پس‌زمینه را انجام می‌دهد. چون مدل segmentation ممکن است در لبه‌ها خطا کند، بررسی مدیر قبل از انتشار الزامی است.
-- تنها مسیر نمایش عمومی برای assetهای APPROVED باز است. آثار دارای asset تاییدنشده از انتشار نهایی منع می‌شوند.
+### روش پیشنهادی: دانلود فایل آماده از GitHub Actions
 
-## محدودیت قبل از انتشار
+1. شاخه `feature/ai-product-image-studio` را Push کن.
+2. وارد GitHub → Actions شو.
+3. Workflow با نام **Build Risheh Windows Image Studio** را باز کن.
+4. منتظر بمان تا Job ساخت Windows با وضعیت Success تمام شود.
+5. از پایین صفحه، Artifact با نام `RishehImageStudio-Windows-x64` را دانلود کن.
+6. ZIP را Extract کن و کل پوشه `RishehImageStudio` را نگه دار.
+7. فایل `RishehImageStudio.exe` داخل همان پوشه را اجرا کن.
 
-کد و زیرساخت را می‌توان در PR بررسی کرد؛ اما تا زمانی که secrets و سرویس‌های Vercel/Railway/Cloudflare ساخته و تنظیم نشده باشند، پردازش ابری اجرا نمی‌شود. تست end-to-end در محیط واقعی نیز باید پس از وارد کردن credentials انجام شود.
+Artifact برای 14 روز نگهداری می‌شود. فایل EXE را از پوشه خودش جدا نکن؛ فایل‌های DLL و کتابخانه‌ها کنار آن لازم هستند.
+
+### روش جایگزین: ساخت روی کامپیوتر شخصی
+
+نیازمندی: Windows 10/11 نسخه 64-bit و Python 3.11.
+
+PowerShell را در ریشه پروژه باز کن:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\desktop_agent\build_windows.ps1
+```
+
+خروجی:
+
+`dist\RishehImageStudio\RishehImageStudio.exe`
+
+کل پوشه `dist\RishehImageStudio` را نگه دار و جابه‌جا کن، نه فقط فایل exe.
+
+## 5) اتصال اولیه برنامه محلی
+
+1. برنامه را اجرا کن.
+2. آدرس سایت را وارد کن؛ برای نمونه `https://YOUR-DOMAIN.COM` یا آدرس اصلی Production در Vercel.
+3. مقدار `IMAGE_STUDIO_AGENT_TOKEN` که در Vercel ثبت کردی، وارد کن.
+4. «ذخیره تنظیمات» را بزن. توکن در Windows Credential Manager ذخیره می‌شود؛ در فایل JSON تنظیمات فقط آدرس سایت و شناسه برنامه نگهداری می‌شود.
+5. «آزمایش اتصال» را بزن.
+6. مدل را انتخاب کن:
+   - `u2net`: انتخاب پیشنهادی با اولویت کیفیت جداسازی
+   - `u2netp`: مدل سبک‌تر برای رایانه کم‌قدرت‌تر؛ ممکن است جزئیات لبه‌ها را ضعیف‌تر جدا کند.
+7. «شروع پردازش» را بزن.
+
+در اولین اجرا، مدل انتخاب‌شده دانلود و داخل مسیر زیر ذخیره می‌شود:
+
+`%APPDATA%\RishehImageStudio\models`
+
+این دانلود فقط برای آماده‌سازی اولیه مدل است. پوشه مدل را پاک نکن تا مجبور به دانلود دوباره نشوی.
+
+## 6) رفتار صف و بازیابی
+
+- برنامه هر 5 ثانیه صف PostgreSQL را بررسی می‌کند.
+- در هر لحظه فقط یک تصویر پردازش می‌شود تا مصرف RAM و CPU کنترل شود.
+- هر job یک lease سی‌دقیقه‌ای دارد و برنامه در حین پردازش هر 60 ثانیه آن را تمدید می‌کند.
+- اگر برنامه یا کامپیوتر خاموش شود، job پس از پایان lease قابل دریافت مجدد خواهد بود.
+- هر تصویر حداکثر سه بار تلاش می‌شود؛ پس از آن وضعیت `FAILED` می‌گیرد.
+- با توقف عادی برنامه، تصویر جاری ابتدا تعیین تکلیف می‌شود و بعد برنامه job جدید نمی‌گیرد.
+- اگر برنامه خاموش باشد، فروشندگان همچنان می‌توانند عکس‌ها را آپلود کنند؛ jobها در PostgreSQL منتظر می‌مانند تا برنامه دوباره روشن شود.
+
+## 7) حفظ اصالت اثر
+
+پردازشگر تصویر را مولدانه بازطراحی نمی‌کند. RGB محصول به‌صورت عمدی color-grade، sharpen یا تغییر داده نمی‌شود. خروجی 1600×1600 و WebP بدون اتلاف است؛ عملیات تصویری شامل جداسازی ماسک آلفا، تغییر اندازه متناسب، پس‌زمینه استودیویی و سایه ملایم است.
+
+مدل segmentation ممکن است در لبه‌ها یا اشیای پیچیده خطا کند؛ به همین دلیل:
+- عکس اصلی همیشه به‌صورت Private File باقی می‌ماند.
+- هیچ خروجی خودکاری مستقیماً عمومی نمی‌شود.
+- مدیر باید تصویر اصلی و خروجی را مقایسه و یکی را تأیید کند.
+- در صورت خطای پردازش، مدیر می‌تواند عکس اصلی را تأیید کند.
+- تا تأیید تمام تصاویر مرتبط، انتشار اثر مسدود می‌ماند.
+
+## 8) امنیت
+
+- ImageKit Private Key فقط در Vercel نگهداری می‌شود.
+- برنامه Windows فقط `IMAGE_STUDIO_AGENT_TOKEN` دارد و به Private Key یا دیتابیس مستقیم دسترسی ندارد.
+- توکن برنامه در Windows Credential Manager ذخیره می‌شود.
+- درخواست‌ها از رایانه به سمت Vercel با HTTPS ارسال می‌شوند؛ نیازی به باز کردن پورت ورودی، Port Forwarding یا VPN نیست.
+- تصاویر اصلی و خروجی تا زمان تأیید مدیر Private باقی می‌مانند.
+
+## 9) عیب‌یابی
+
+**برنامه به سایت متصل نمی‌شود**
+- آدرس سایت باید با `https://` شروع شود.
+- `IMAGE_STUDIO_AGENT_TOKEN` در Vercel و برنامه باید دقیقاً یکسان باشد.
+- پس از تغییر Environment Variables در Vercel، Deployment جدید ایجاد کن.
+
+**تصاویر در حالت QUEUED باقی می‌مانند**
+- برنامه Windows را اجرا کن و «آزمایش اتصال» را بررسی کن.
+- از درست بودن توکن و آدرس Production مطمئن شو.
+
+**اولین پردازش طول می‌کشد**
+- مدل U2Net در اولین اجرا دانلود می‌شود.
+- در بخش گزارش برنامه، آماده‌سازی مدل و دانلود اولیه را بررسی کن.
+- برای RAM یا CPU محدود، می‌توانی U2NetP را امتحان کنی.
+
+**پردازش FAILED شد**
+- گزارش برنامه محلی را بررسی کن.
+- مدیر می‌تواند تصویر اصلی را به‌جای خروجی پردازش‌شده تأیید کند.
+
+**به سقف پلن رایگان ImageKit رسیدی**
+- فضای مصرف‌شده و پهنای باند را در داشبورد ImageKit بررسی کن.
+- تا پاک‌سازی فایل‌های غیرضروری یا شروع دوره بعدی، ممکن است آپلود یا نمایش تصاویر متوقف شود.
+- هیچ مسیر پرداخت خودکار یا ارتقای پولی در این پیاده‌سازی انجام نمی‌شود.
+
+## وضعیت تست
+
+CI کد Next.js/Prisma را با migration، Lint و production build بررسی می‌کند و کد Python برنامه محلی را از نظر syntax بررسی می‌کند. Workflow ویندوز نیز EXE را می‌سازد. تست زنده‌ی آپلود به ImageKit و پردازش روی رایانه واقعی بعد از وارد کردن حساب ImageKit و اجرای برنامه باید انجام شود؛ این تست بدون credential حساب کاربر قابل انجام نیست.
