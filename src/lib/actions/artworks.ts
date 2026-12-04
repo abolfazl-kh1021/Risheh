@@ -32,6 +32,28 @@ const artworkSchema = z.object({
 
 export type ArtworkInput = z.input<typeof artworkSchema> & { id?: string };
 
+
+function getImageStudioAssetIds(images: string[]): string[] {
+  return [...new Set(images.map((image) => image.match(/^\/api\/image-studio\/assets\/([^/]+)\/image(?:\?.*)?$/)?.[1]).filter((id): id is string => Boolean(id)))];
+}
+
+async function validateImageStudioAssets(images: string[], userId: string, artworkId?: string): Promise<string | null> {
+  const ids = getImageStudioAssetIds(images);
+  if (!ids.length) return null;
+  const assets = await db.imageStudioAsset.findMany({
+    where: { id: { in: ids }, uploaderId: userId },
+    select: { id: true, artworkId: true, status: true },
+  });
+  if (assets.length !== ids.length) return "یکی از تصاویر بارگذاری‌شده متعلق به حساب شما نیست.";
+  if (assets.some((asset) => asset.artworkId && asset.artworkId !== artworkId)) {
+    return "یکی از تصاویر قبلاً به اثر دیگری متصل شده است.";
+  }
+  if (assets.some((asset) => asset.status !== "READY_FOR_REVIEW" && asset.status !== "APPROVED")) {
+    return "تا پایان پردازش هوشمند تصاویر صبر کنید و سپس اثر را ذخیره نمایید.";
+  }
+  return null;
+}
+
 function generateCode(): string {
   return `RSH-${Math.floor(10000 + Math.random() * 89999)}`;
 }
@@ -57,11 +79,14 @@ export async function createArtworkAction(
 
   // Image safety: curated library paths + smart-compressed uploads (/uploads/)
   const safeImages = parsed.data.images.filter(
-    (i) => i.startsWith("/assets/img/") || i.startsWith("/uploads/")
+    (i) => i.startsWith("/assets/img/") || i.startsWith("/uploads/") || /^\/api\/image-studio\/assets\/[^/]+\/image(?:\?.*)?$/.test(i)
   );
   if (safeImages.length === 0) {
     return { ok: false, error: "تصاویر باید از کتابخانه ریشه یا بارگذاری هوشمند انتخاب شده باشند." };
   }
+
+  const imageError = await validateImageStudioAssets(safeImages, user.id);
+  if (imageError) return { ok: false, error: imageError };
 
   const category = await db.category.findUnique({ where: { id: parsed.data.categoryId } });
   if (!category) return { ok: false, error: "دسته‌بندی یافت نشد." };
@@ -85,6 +110,13 @@ export async function createArtworkAction(
       status,
     },
   });
+  const assetIds = getImageStudioAssetIds(safeImages);
+  if (assetIds.length) {
+    await db.imageStudioAsset.updateMany({
+      where: { id: { in: assetIds }, uploaderId: user.id },
+      data: { artworkId: artwork.id },
+    });
+  }
   await db.authenticityRecord.create({
     data: {
       artworkId: artwork.id,
@@ -134,12 +166,16 @@ export async function updateArtworkAction(
     return { ok: false, error: parsed.error.issues[0]?.message ?? "ورودی نامعتبر است" };
   }
   const safeImages = parsed.data.images.filter(
-    (i) => i.startsWith("/assets/img/") || i.startsWith("/uploads/")
+    (i) => i.startsWith("/assets/img/") || i.startsWith("/uploads/") || /^\/api\/image-studio\/assets\/[^/]+\/image(?:\?.*)?$/.test(i)
   );
   if (safeImages.length === 0) {
     return { ok: false, error: "تصاویر باید از کتابخانه ریشه یا بارگذاری هوشمند انتخاب شده باشند." };
   }
 
+  const imageError = await validateImageStudioAssets(safeImages, user.id, id);
+  if (imageError) return { ok: false, error: imageError };
+
+  const assetIds = getImageStudioAssetIds(safeImages);
   const nextStatus = publish
     ? artwork.status === "PUBLISHED"
       ? "PUBLISHED"
@@ -164,6 +200,16 @@ export async function updateArtworkAction(
       status: nextStatus,
     },
   });
+  await db.imageStudioAsset.updateMany({
+    where: { artworkId: id, ...(assetIds.length ? { id: { notIn: assetIds } } : {}) },
+    data: { artworkId: null },
+  });
+  if (assetIds.length) {
+    await db.imageStudioAsset.updateMany({
+      where: { id: { in: assetIds }, uploaderId: user.id },
+      data: { artworkId: id },
+    });
+  }
   invalidatePublicCatalog();
   revalidatePath("/");
   return { ok: true, message: "تغییرات اثر ذخیره شد." };
