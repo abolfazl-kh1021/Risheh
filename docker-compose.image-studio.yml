@@ -4,6 +4,7 @@ services:
   web:
     environment:
       REDIS_URL: redis://redis:6379/0
+      IMAGE_STUDIO_QUEUE_KEY: ${IMAGE_STUDIO_QUEUE_KEY:-risheh:image-studio:jobs}
       IMAGE_STUDIO_TOKEN: ${IMAGE_STUDIO_TOKEN:?Set IMAGE_STUDIO_TOKEN in .env}
       R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:?Set R2_ACCOUNT_ID in .env}
       R2_BUCKET_NAME: ${R2_BUCKET_NAME:?Set R2_BUCKET_NAME in .env}
@@ -55,6 +56,10 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       IMAGE_STUDIO_URL: http://image-studio:8000
+      IMAGE_STUDIO_QUEUE_KEY: ${IMAGE_STUDIO_QUEUE_KEY:-risheh:image-studio:jobs}
+      IMAGE_STUDIO_QUEUE_GROUP: ${IMAGE_STUDIO_QUEUE_GROUP:-risheh-image-workers}
+      IMAGE_STUDIO_MAX_ATTEMPTS: ${IMAGE_STUDIO_MAX_ATTEMPTS:-3}
+      IMAGE_STUDIO_RECLAIM_IDLE_MS: ${IMAGE_STUDIO_RECLAIM_IDLE_MS:-1800000}
       IMAGE_STUDIO_TOKEN: ${IMAGE_STUDIO_TOKEN:?Set IMAGE_STUDIO_TOKEN in .env}
       APP_BASE_URL: http://web:3000
       R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:?Set R2_ACCOUNT_ID in .env}
