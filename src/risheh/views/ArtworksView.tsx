@@ -305,9 +305,18 @@ function ArtworkEditor({
         const fd = new FormData();
         fd.append("file", file);
         const res = await fetch("/api/upload", { method: "POST", body: fd });
-        const json = (await res.json()) as { ok: boolean; path?: string; error?: string };
-        if (json.ok && json.path) added.push(json.path);
-        else toast({ title: "بارگذاری ناموفق", description: json.error ?? "خطای نامشخص", variant: "destructive" });
+        const json = (await res.json()) as { ok: boolean; path?: string; error?: string; aiProcessed?: boolean };
+        if (json.ok && json.path) {
+          added.push(json.path);
+          if (!json.aiProcessed) {
+            toast({
+              title: "تصویر ذخیره شد",
+              description: "پردازش استودیویی در دسترس نبود؛ نسخه اصلی حفظ شد و تصویر فشرده‌شده استفاده می‌شود.",
+            });
+          }
+        } else {
+          toast({ title: "بارگذاری ناموفق", description: json.error ?? "خطای نامشخص", variant: "destructive" });
+        }
       } catch {
         toast({ title: "بارگذاری ناموفق", description: "اتصال به سرور برقرار نشد.", variant: "destructive" });
       }
@@ -315,8 +324,8 @@ function ArtworkEditor({
     if (added.length) {
       setForm((f) => (f.images.length + added.length <= 8 ? { ...f, images: [...f.images, ...added] } : f));
       toast({
-        title: "فشرده‌سازی هوشمند",
-        description: "تصاویر به WebP با کیفیت ۸۰٪ تبدیل شدند؛ نسخه اصلی در فضای خصوصی نگهداری می‌شود.",
+        title: "استودیوی هوشمند ریشه",
+        description: "تصاویر بارگذاری شدند؛ در صورت فعال بودن سرویس، پس‌زمینه استودیویی روی همه تصاویر اعمال شده است. اصل تصاویر نیز محفوظ است.",
       });
     }
     setUploading(false);
