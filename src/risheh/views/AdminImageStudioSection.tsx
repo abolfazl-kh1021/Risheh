@@ -101,8 +101,33 @@ export function AdminImageStudioSection() {
                 </span>
               </div>
 
+              {asset.status === "FAILED" && (
+                <div className="mx-3 mt-3 rounded-xl bg-error-container/50 text-on-error-container p-3 text-xs">
+                  {asset.errorMessage || "پردازش تصویر با خطا روبه‌رو شده است."}
+                </div>
+              )}
               {asset.status === "FAILED" ? (
-                <div className="p-4 text-xs text-error">{asset.errorMessage || "پردازش تصویر با خطا روبه‌رو شده است."}</div>
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-primary mb-2">تصویر اصلی ({bytes(asset.originalBytes)})</p>
+                      <div className="aspect-square bg-surface-container-low rounded-xl overflow-hidden">
+                        <img src={asset.originalUrl} alt="تصویر اصلی فروشنده" className="w-full h-full object-contain" />
+                      </div>
+                    </div>
+                    <div className="min-w-0 flex items-center justify-center">
+                      <p className="text-xs text-outline">خروجی استودیویی به‌دلیل خطای پردازش موجود نیست.</p>
+                    </div>
+                  </div>
+                  <div className="px-3 pb-3 flex flex-wrap gap-2">
+                    <button disabled={busyId === asset.id} onClick={() => void decide(asset, "APPROVE", "ORIGINAL")} className="px-3 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold disabled:opacity-50">
+                      تایید تصویر اصلی
+                    </button>
+                    <button disabled={busyId === asset.id} onClick={() => void decide(asset, "REJECT", "ORIGINAL")} className="px-3 py-2 rounded-lg bg-error-container text-on-error-container text-xs font-bold disabled:opacity-50">
+                      رد تصویر
+                    </button>
+                  </div>
+                </>
               ) : (
                 <>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3">
