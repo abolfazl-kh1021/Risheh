@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from io import BytesIO
 
-from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+from PIL import Image, ImageFilter, ImageOps
 from rembg import new_session, remove
 
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
 MAX_IMAGE_SIDE = 6000
-CANVAS_SIZE = 1200
-SUBJECT_BOX = 850
+CANVAS_SIZE = 1600
+SUBJECT_BOX = 1220
 
 # Load the segmentation model once per worker process.
 _SESSION = None
@@ -63,12 +63,9 @@ def process_product_image(raw: bytes) -> bytes:
     subject = subject.crop(bbox)
     alpha = subject.getchannel("A")
 
-    # Restrained finishing only; no generative fill or product redesign.
-    rgb = ImageEnhance.Contrast(subject.convert("RGB")).enhance(1.035)
-    rgb = ImageEnhance.Color(rgb).enhance(1.015)
-    rgb = ImageEnhance.Sharpness(rgb).enhance(1.08)
-    rgb.putalpha(alpha)
-    subject = rgb
+    # Keep the seller-submitted RGB pixels unchanged. Only the segmentation
+    # alpha mask and proportional downscaling are applied; no color grading,
+    # sharpening, generative fill, or product redesign is performed.
     subject.thumbnail((SUBJECT_BOX, SUBJECT_BOX), Image.Resampling.LANCZOS)
 
     canvas = _studio_background(CANVAS_SIZE).convert("RGBA")
@@ -87,5 +84,5 @@ def process_product_image(raw: bytes) -> bytes:
     canvas.alpha_composite(subject, (x, y))
 
     output = BytesIO()
-    canvas.convert("RGB").save(output, format="WEBP", quality=91, method=6)
+    canvas.convert("RGB").save(output, format="WEBP", lossless=True, quality=100, method=6)
     return output.getvalue()
