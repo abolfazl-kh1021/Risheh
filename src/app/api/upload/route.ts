@@ -90,7 +90,7 @@ export async function POST(req: NextRequest) {
       try {
         const payload = new FormData();
         payload.append("file", new Blob([buf], { type: file.type }), file.name || "upload");
-        const response = await fetch(`${studioUrl.replace(/\\/$/, "")}/v1/process`, {
+        const response = await fetch(`${studioUrl.replace(/\/$/, "")}/v1/process`, {
           method: "POST",
           headers: { "X-Image-Studio-Token": studioToken },
           body: payload,
