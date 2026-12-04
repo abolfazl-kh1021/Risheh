@@ -119,7 +119,7 @@ export function AdminImageStudioSection() {
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-primary mb-2">تصویر اصلی ({bytes(asset.originalBytes)})</p>
                     <div className="aspect-square bg-surface-container-low rounded-xl overflow-hidden flex items-center justify-center">
-                      {asset.originalUrl ? <img src={asset.originalUrl} alt="تصویر اصلی فروشنده" className="w-full h-full object-contain" /> : <p className="text-xs text-outline">آپلود تصویر کامل نشده است.</p>}
+                      {asset.originalUrl ? {asset.originalUrl ? <img src={asset.originalUrl} alt="تصویر اصلی فروشنده" className="w-full h-full object-contain" /> : <p className="text-xs text-outline">تصویر اصلی در دسترس نیست.</p>} : <p className="text-xs text-outline">آپلود تصویر کامل نشده است.</p>}
                     </div>
                   </div>
                   <div className="min-w-0 flex items-center justify-center text-center">
@@ -136,7 +136,7 @@ export function AdminImageStudioSection() {
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-primary mb-2">تصویر اصلی ({bytes(asset.originalBytes)})</p>
                       <div className="aspect-square bg-surface-container-low rounded-xl overflow-hidden">
-                        {asset.originalUrl ? <img src={asset.originalUrl} alt="تصویر اصلی فروشنده" className="w-full h-full object-contain" /> : <p className="text-xs text-outline">تصویر اصلی در دسترس نیست.</p>}
+                        {asset.originalUrl ? {asset.originalUrl ? <img src={asset.originalUrl} alt="تصویر اصلی فروشنده" className="w-full h-full object-contain" /> : <p className="text-xs text-outline">تصویر اصلی در دسترس نیست.</p>} : <p className="text-xs text-outline">تصویر اصلی در دسترس نیست.</p>}
                       </div>
                     </div>
                     <div className="min-w-0 flex items-center justify-center">
@@ -158,7 +158,7 @@ export function AdminImageStudioSection() {
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-primary mb-2">تصویر اصلی <span className="font-normal text-outline">({bytes(asset.originalBytes)})</span></p>
                       <div className="aspect-square bg-surface-container-low rounded-xl overflow-hidden flex items-center justify-center">
-                        <img src={asset.originalUrl} alt="تصویر اصلی فروشنده" className="w-full h-full object-contain" />
+                        {asset.originalUrl ? <img src={asset.originalUrl} alt="تصویر اصلی فروشنده" className="w-full h-full object-contain" /> : <p className="text-xs text-outline">تصویر اصلی در دسترس نیست.</p>}
                       </div>
                     </div>
                     <div className="min-w-0">
