@@ -28,6 +28,15 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const asset = await db.imageStudioAsset.findUnique({ where: { id } });
   if (!asset) return NextResponse.json({ ok: false, error: "Asset not found." }, { status: 404 });
 
+  // Final admin decisions must never be overwritten by a duplicate or reclaimed job.
+  if (asset.status === "APPROVED" || asset.status === "REJECTED") {
+    return NextResponse.json({ ok: true, ignored: true, status: asset.status });
+  }
+  // An old duplicate callback must not move an image back from review to processing.
+  if (body.status === "PROCESSING" && asset.status === "READY_FOR_REVIEW") {
+    return NextResponse.json({ ok: true, ignored: true, status: asset.status });
+  }
+
   await db.imageStudioAsset.update({
     where: { id },
     data: {
