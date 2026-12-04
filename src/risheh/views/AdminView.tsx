@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { AdminDiscountsSection } from "@/risheh/views/AdminDiscountsSection";
 import { AdminPlansSection } from "@/risheh/views/AdminPlansSection";
 import { AdminStudio3DSection } from "@/risheh/views/AdminStudio3DSection";
+import { AdminImageStudioSection } from "@/risheh/views/AdminImageStudioSection";
 import { NotificationsBar } from "@/components/layout/NotificationsBar";
 
 type Props = { data: AppData; navigate: (to: string) => void; refresh: () => void };
@@ -25,6 +26,7 @@ const SECTIONS = [
   { id: "artisans", label: "مدیریت استادکاران و اعضا", icon: "group" },
   { id: "plans", label: "پلن‌ها و حق عضویت‌ها", icon: "card_membership" },
   { id: "studio3d", label: "استودیو مدل سه‌بعدی", icon: "view_in_ar" },
+  { id: "imageStudio", label: "استودیوی تصاویر هوشمند", icon: "image" },
   { id: "transactions", label: "تراکنش‌ها و درآمدها", icon: "payments" },
   { id: "discounts", label: "تخفیف‌ها و کدهای هدیه", icon: "sell" },
   { id: "verifications", label: "کارشناسی آثار و آزمایشگاه", icon: "how_to_reg" },
@@ -224,6 +226,8 @@ export function AdminView({ data, navigate, refresh }: Props) {
           {section === "plans" && <AdminPlansSection data={data} refresh={refresh} />}
 
           {section === "studio3d" && <AdminStudio3DSection data={data} refresh={refresh} />}
+
+          {section === "imageStudio" && <AdminImageStudioSection />}
 
           {section === "transactions" && (
             <section className="bg-surface-container-lowest rounded-2xl elevation-1 p-4">
