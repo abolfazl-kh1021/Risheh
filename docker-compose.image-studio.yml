@@ -4,7 +4,7 @@ services:
   web:
     environment:
       IMAGE_STUDIO_URL: http://image-studio:8000
-      IMAGE_STUDIO_TOKEN: \${IMAGE_STUDIO_TOKEN:-local-image-studio-secret}
+      IMAGE_STUDIO_TOKEN: ${IMAGE_STUDIO_TOKEN:?Set IMAGE_STUDIO_TOKEN in your .env file}
     depends_on:
       db:
         condition: service_healthy
@@ -16,7 +16,7 @@ services:
       context: .
       dockerfile: python/image_studio/Dockerfile
     environment:
-      IMAGE_STUDIO_TOKEN: \${IMAGE_STUDIO_TOKEN:-local-image-studio-secret}
+      IMAGE_STUDIO_TOKEN: ${IMAGE_STUDIO_TOKEN:?Set IMAGE_STUDIO_TOKEN in your .env file}
       U2NET_HOME: /models
     volumes:
       - risheh-image-models:/models
