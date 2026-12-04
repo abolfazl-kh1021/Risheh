@@ -33,7 +33,10 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     return NextResponse.json({ ok: true, ignored: true, status: asset.status });
   }
   // An old duplicate callback must not move an image back from review to processing.
-  if (body.status === "PROCESSING" && asset.status === "READY_FOR_REVIEW") {
+  if (
+    (body.status === "PROCESSING" || body.status === "FAILED") &&
+    asset.status === "READY_FOR_REVIEW"
+  ) {
     return NextResponse.json({ ok: true, ignored: true, status: asset.status });
   }
 
