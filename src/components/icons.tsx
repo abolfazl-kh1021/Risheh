@@ -168,6 +168,9 @@ const ICON_CODEPOINTS: Record<string, number> = {
   report_problem: 0xE8B2,
   download: 0xE2C4,
   open_in_new: 0xE89E,
+  auto_awesome: 0xE65F,
+  folder_open: 0xE2C8,
+  error_outline: 0xE001,
 };
 
 export function MSymbol({
