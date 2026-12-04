@@ -32,7 +32,7 @@ REDIS_REST_URL/TOKEN باید به همان Redis database اشاره کند ک�
 
 ### Railway — سرویس‌ها
 
-از GitHub repo همین پروژه سه سرویس بساز:
+از GitHub repo همین پروژه دو سرویس پردازشی و یک سرویس Redis بساز. نکته‌ی مهم: سرویس‌های `image-studio` و `image-worker` باید در **یک Railway project و یک environment یکسان** باشند تا آدرس خصوصی `.railway.internal` بین آن‌ها resolve شود.
 
 **1) image-studio**
 - Source repository: Risheh GitHub repository
