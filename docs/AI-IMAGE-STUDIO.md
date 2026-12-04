@@ -58,7 +58,7 @@ REDIS_REST_URL/TOKEN باید به همان Redis database اشاره کند ک�
 - یک bucket خصوصی با نام دلخواه بساز.
 - یک S3 API token با مجوز Object Read & Write فقط برای همان bucket بساز.
 - Account ID، Access Key ID، Secret Access Key و نام bucket را در محیط‌های بالا ثبت کن.
-- CORS bucket را طوری تنظیم کن که فقط دامنه‌های واقعی سایت اجازه‌ی PUT داشته باشند؛ مجازها: PUT و HEAD؛ headerهای مجاز: Content-Type؛ header پاسخ قابل‌خواندن: ETag.
+- CORS bucket را طوری تنظیم کن که فقط دامنه‌های واقعی سایت اجازه‌ی PUT داشته باشند؛ مجازها: فقط PUT؛ headerهای مجاز: Content-Type؛ header پاسخ قابل‌خواندن: ETag. درخواست HEAD از Vercel به R2 است و به CORS مرورگر مربوط نیست.
 - برای Preview و دریافت تصویر لازم نیست bucket را public کنی، چون سایت URLهای امضاشده می‌سازد.
 
 ## دیتابیس
@@ -88,7 +88,7 @@ docker compose -f docker-compose.yml -f docker-compose.image-studio.yml logs -f 
 - UPLOADING → QUEUED → PROCESSING → READY_FOR_REVIEW
 - مدیر می‌تواند PROCESSED یا ORIGINAL را تایید کند؛ در این صورت وضعیت APPROVED می‌شود.
 - تصمیم رد، وضعیت REJECTED ایجاد می‌کند.
-- شکست‌های موقت Worker حداکثر تا سه بار retry می‌شوند؛ پس از آن FAILED ثبت می‌شود.
+- شکست‌های موقت Worker حداکثر تا سه بار retry می‌شوند؛ پس از آن FAILED ثبت می‌شود. در صورت شکست پردازش، مدیر می‌تواند عکس اصلی را مستقیماً بررسی و به‌عنوان fallback تایید کند.
 - فایل اصلی همیشه در مسیر خصوصی R2 باقی می‌ماند. الگوریتم، محصول را بازطراحی یا جزئیات، لوگو، نقش، خط و خش و عیب محصول را به‌صورت مولد تغییر نمی‌دهد.
 - تنها مسیر نمایش عمومی برای assetهای APPROVED باز است. آثار دارای asset تاییدنشده از انتشار نهایی منع می‌شوند.
 
