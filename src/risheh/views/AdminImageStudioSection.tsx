@@ -6,13 +6,13 @@ import { useToast } from "@/hooks/use-toast";
 
 type ImageAsset = {
   id: string;
-  status: "READY_FOR_REVIEW" | "FAILED";
+  status: "UPLOADING" | "QUEUED" | "PROCESSING" | "READY_FOR_REVIEW" | "FAILED";
   contentType: string;
   originalBytes: number;
   processedBytes: number | null;
   errorMessage: string | null;
   createdAt: string;
-  originalUrl: string;
+  originalUrl: string | null;
   processedUrl: string | null;
   sellerName: string;
   sellerContact: string | null;
@@ -44,7 +44,11 @@ export function AdminImageStudioSection() {
     }
   }, [toast]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    const timer = window.setInterval(() => { void load(); }, 15000);
+    return () => window.clearInterval(timer);
+  }, [load]);
 
   const decide = async (asset: ImageAsset, decision: "APPROVE" | "REJECT", variant: "ORIGINAL" | "PROCESSED") => {
     setBusyId(asset.id);
@@ -97,7 +101,11 @@ export function AdminImageStudioSection() {
                   {asset.artwork && <p className="text-outline mt-0.5" dir="ltr">{asset.artwork.code}</p>}
                 </div>
                 <span className={asset.status === "FAILED" ? "rounded-full px-2.5 py-1 bg-error-container text-on-error-container text-[10px] font-bold" : "rounded-full px-2.5 py-1 bg-tertiary-fixed text-on-tertiary-fixed text-[10px] font-bold"}>
-                  {asset.status === "FAILED" ? "پردازش ناموفق" : "در انتظار بررسی مدیر"}
+                  {asset.status === "FAILED" ? "پردازش ناموفق" :
+                    asset.status === "UPLOADING" ? "در حال بارگذاری" :
+                    asset.status === "QUEUED" ? "در صف برنامه محلی" :
+                    asset.status === "PROCESSING" ? "در حال پردازش روی رایانه" :
+                    "در انتظار بررسی مدیر"}
                 </span>
               </div>
 
@@ -106,7 +114,23 @@ export function AdminImageStudioSection() {
                   {asset.errorMessage || "پردازش تصویر با خطا روبه‌رو شده است."}
                 </div>
               )}
-              {asset.status === "FAILED" ? (
+              {["UPLOADING", "QUEUED", "PROCESSING"].includes(asset.status) ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-primary mb-2">تصویر اصلی ({bytes(asset.originalBytes)})</p>
+                    <div className="aspect-square bg-surface-container-low rounded-xl overflow-hidden flex items-center justify-center">
+                      {asset.originalUrl ? {asset.originalUrl ? <img src={asset.originalUrl} alt="تصویر اصلی فروشنده" className="w-full h-full object-contain" /> : <p className="text-xs text-outline">تصویر اصلی در دسترس نیست.</p>} : <p className="text-xs text-outline">آپلود تصویر کامل نشده است.</p>}
+                    </div>
+                  </div>
+                  <div className="min-w-0 flex items-center justify-center text-center">
+                    <div className="text-xs text-on-surface-variant">
+                      {asset.status === "UPLOADING" ? "فروشنده هنوز بارگذاری تصویر را کامل نکرده است." :
+                        asset.status === "QUEUED" ? "تصویر در صف PostgreSQL است. با روشن شدن برنامه محلی ریشه، پردازش شروع می‌شود." :
+                        "برنامه محلی ریشه در حال جداسازی سوژه و ساخت پس‌زمینه است."}
+                    </div>
+                  </div>
+                </div>
+              ) : asset.status === "FAILED" ? (
                 <>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 p-3">
                     <div className="min-w-0">
