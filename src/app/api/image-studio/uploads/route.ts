@@ -42,6 +42,7 @@ export async function POST(req: NextRequest) {
         id,
         uploaderId: user.id,
         originalKey: keys.originalKey,
+        processedKey: keys.processedKey,
         contentType,
         originalBytes: size,
         status: "UPLOADING",
