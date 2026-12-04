@@ -21,6 +21,11 @@ def _get_session():
     return _SESSION
 
 
+def warm_up_model() -> None:
+    """Download and initialize U2Net during application startup."""
+    _get_session()
+
+
 def _open_and_validate(raw: bytes) -> Image.Image:
     try:
         probe = Image.open(BytesIO(raw))
