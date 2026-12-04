@@ -22,7 +22,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   if (asset.status !== "READY_FOR_REVIEW" && !failedAssetDecision) {
     return NextResponse.json({ ok: false, error: "این تصویر آماده بررسی نیست." }, { status: 409 });
   }
-  if (body.decision === "APPROVE" && variant === "PROCESSED" && !asset.processedKey) {
+  if (body.decision === "APPROVE" && variant === "PROCESSED" && !asset.processedFilePath) {
     return NextResponse.json({ ok: false, error: "خروجی پردازش‌شده وجود ندارد." }, { status: 409 });
   }
 
