@@ -48,8 +48,8 @@ async function validateImageStudioAssets(images: string[], userId: string, artwo
   if (assets.some((asset) => asset.artworkId && asset.artworkId !== artworkId)) {
     return "یکی از تصاویر قبلاً به اثر دیگری متصل شده است.";
   }
-  if (assets.some((asset) => asset.status !== "READY_FOR_REVIEW" && asset.status !== "APPROVED")) {
-    return "تا پایان پردازش هوشمند تصاویر صبر کنید و سپس اثر را ذخیره نمایید.";
+  if (assets.some((asset) => asset.status === "UPLOADING" || asset.status === "REJECTED")) {
+    return "یکی از تصاویر هنوز بارگذاری نشده یا توسط مدیریت رد شده است.";
   }
   return null;
 }
