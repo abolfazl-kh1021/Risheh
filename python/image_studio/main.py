@@ -3,6 +3,7 @@ import os
 
 from fastapi import FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 
 from processor import MAX_UPLOAD_BYTES, process_product_image
 
@@ -35,7 +36,7 @@ async def process_image(
         raise HTTPException(status_code=413, detail="Image exceeds the 15 MB limit.")
 
     try:
-        output = process_product_image(raw)
+        output = await run_in_threadpool(process_product_image, raw)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
