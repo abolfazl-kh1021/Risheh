@@ -136,7 +136,7 @@ export function AdminImageStudioSection() {
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-primary mb-2">تصویر اصلی ({bytes(asset.originalBytes)})</p>
                       <div className="aspect-square bg-surface-container-low rounded-xl overflow-hidden">
-                        {asset.originalUrl ? {asset.originalUrl ? <img src={asset.originalUrl} alt="تصویر اصلی فروشنده" className="w-full h-full object-contain" /> : <p className="text-xs text-outline">تصویر اصلی در دسترس نیست.</p>} : <p className="text-xs text-outline">تصویر اصلی در دسترس نیست.</p>}
+                        {asset.originalUrl ? <img src={asset.originalUrl} alt="تصویر اصلی فروشنده" className="w-full h-full object-contain" /> : <p className="text-xs text-outline">تصویر اصلی در دسترس نیست.</p>}
                       </div>
                     </div>
                     <div className="min-w-0 flex items-center justify-center">
