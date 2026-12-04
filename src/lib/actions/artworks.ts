@@ -176,13 +176,20 @@ export async function updateArtworkAction(
   if (imageError) return { ok: false, error: imageError };
 
   const assetIds = getImageStudioAssetIds(safeImages);
-  const nextStatus = publish
-    ? artwork.status === "PUBLISHED"
-      ? "PUBLISHED"
-      : "PENDING"
-    : artwork.status === "DRAFT"
-      ? "DRAFT"
-      : artwork.status;
+  const pendingImageCount = assetIds.length
+    ? await db.imageStudioAsset.count({
+        where: { id: { in: assetIds }, status: { not: "APPROVED" } },
+      })
+    : 0;
+  const nextStatus = artwork.status === "PUBLISHED" && pendingImageCount > 0
+    ? "PENDING"
+    : publish
+      ? artwork.status === "PUBLISHED"
+        ? "PUBLISHED"
+        : "PENDING"
+      : artwork.status === "DRAFT"
+        ? "DRAFT"
+        : artwork.status;
 
   await db.artwork.update({
     where: { id },
