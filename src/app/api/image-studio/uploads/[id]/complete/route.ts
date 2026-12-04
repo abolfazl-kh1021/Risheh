@@ -30,7 +30,13 @@ export async function POST(_req: NextRequest, context: { params: Promise<{ id: s
 
     await db.imageStudioAsset.update({ where: { id }, data: { status: "QUEUED", originalBytes: actualSize, errorMessage: null } });
     try {
-      await enqueueImageProcessing(id);
+      if (!asset.processedKey) throw new Error("Processed image key is missing.");
+      await enqueueImageProcessing({
+        id: asset.id,
+        originalKey: asset.originalKey,
+        processedKey: asset.processedKey,
+        contentType: asset.contentType,
+      });
     } catch (queueError) {
       await db.imageStudioAsset.update({ where: { id }, data: { status: "FAILED", errorMessage: "صف پردازش در دسترس نیست؛ دوباره تلاش کنید." } });
       throw queueError;
