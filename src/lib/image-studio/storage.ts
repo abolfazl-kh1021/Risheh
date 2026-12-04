@@ -53,7 +53,8 @@ export function presignR2Url(method: "GET" | "PUT" | "HEAD", key: string, expire
     method,
     canonicalUri,
     canonicalQuery,
-    "host:" + endpoint.host + "\n",
+    "host:" + endpoint.host,
+    "",
     "host",
     "UNSIGNED-PAYLOAD",
   ].join("\n");
