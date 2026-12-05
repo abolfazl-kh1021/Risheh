@@ -16,7 +16,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (!model || !model.templateId) return NextResponse.json({ ok: false, error: "نسخه سه‌بعدی پیدا نشد." }, { status: 404 });
   let html = model.viewerHtml;
   if (!html) {
-    try { html = await regenerateViewerHtml(model.id); }
+    try { html = await regenerateViewerHtml(model.id, req.nextUrl.origin); }
     catch (e) { return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "ساخت فایل ناموفق بود." }, { status: 500 }); }
   }
   const download = req.nextUrl.searchParams.get("download") === "1";

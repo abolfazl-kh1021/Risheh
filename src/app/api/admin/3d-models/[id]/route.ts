@@ -25,7 +25,7 @@ export async function PATCH(req:NextRequest,ctx:{params:Promise<{id:string}>}){
   const eligible=await checkProduct3dEligibility(model.productId);if(!eligible.ok)return NextResponse.json({ok:false,error:eligible.error},{status:403});
   const product=await db.artwork.findUnique({where:{id:model.productId},select:{status:true}});
   if(product?.status!=="PUBLISHED")return NextResponse.json({ok:false,error:"محصول باید در فروشگاه منتشر شده باشد."},{status:409});
-  if(!model.viewerHtml){try{await regenerateViewerHtml(id)}catch(e){return NextResponse.json({ok:false,error:e instanceof Error?e.message:"ساخت فایل نمای ۳۶۰ درجه ناموفق بود."},{status:422})}}
+  if(!model.viewerHtml){try{await regenerateViewerHtml(id,req.nextUrl.origin)}catch(e){return NextResponse.json({ok:false,error:e instanceof Error?e.message:"ساخت فایل نمای ۳۶۰ درجه ناموفق بود."},{status:422})}}
   await db.$transaction(async(tx)=>{await tx.product3DModel.updateMany({where:{productId:model.productId,status:"PUBLISHED",id:{not:id}},data:{status:"APPROVED"}});await tx.product3DModel.update({where:{id},data:{status:"PUBLISHED",publishedAt:new Date()}})});
  }else if(body.action==="unpublish"){
   if(model.status!=="PUBLISHED")return NextResponse.json({ok:false,error:"این نسخه منتشر نشده است."},{status:409});

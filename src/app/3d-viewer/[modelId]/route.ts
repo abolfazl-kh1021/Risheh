@@ -12,7 +12,7 @@ const HTML = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-
  * Public 360° page. Serves the stored standalone HTML ONLY when:
  * model PUBLISHED + product PUBLISHED + workshop holds the Gold plan.
  */
-export async function GET(_req: Request, ctx: { params: Promise<{ modelId: string }> }) {
+export async function GET(req: Request, ctx: { params: Promise<{ modelId: string }> }) {
   const { modelId } = await ctx.params;
   const model = await db.product3DModel.findUnique({
     where: { id: modelId },
@@ -27,7 +27,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ modelId: strin
 
   let html = model.viewerHtml;
   if (!html) {
-    try { html = await regenerateViewerHtml(model.id); }
+    try { html = await regenerateViewerHtml(model.id, new URL(req.url).origin); }
     catch { return new Response(NOT_FOUND, { status: 503, headers: HTML }); }
   }
   html = html.replace(RUNTIME_MARKER, '"/api/3d-viewer/runtime",');

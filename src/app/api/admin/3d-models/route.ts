@@ -33,7 +33,7 @@ export async function POST(req:NextRequest){
  const params=parseParams(body.params);if(!params)return NextResponse.json({ok:false,error:"تنظیمات جای‌گذاری تصویر خارج از محدوده مجاز است."},{status:400});
  const full=await db.artwork.findUnique({where:{id:product.id},select:{title:true}});
  let viewerHtml:string;
- try{viewerHtml=await generateViewerHtml({template,imageSrc:images[imageIndex],params:params as ViewerImageParams,title:full?.title??"اثر",sellerName:eligibility.sellerName,productId:product.id})}
+ try{viewerHtml=await generateViewerHtml({template,imageSrc:images[imageIndex],params:params as ViewerImageParams,title:full?.title??"اثر",sellerName:eligibility.sellerName,productId:product.id,origin:req.nextUrl.origin})}
  catch(e){return NextResponse.json({ok:false,error:e instanceof Error?e.message:"ساخت فایل نمای ۳۶۰ درجه ناموفق بود."},{status:422})}
  const row=await db.$transaction(async(tx)=>{
   const last=await tx.product3DModel.findFirst({where:{productId:product.id,templateId:{not:null}},orderBy:{version:"desc"},select:{version:true}});
