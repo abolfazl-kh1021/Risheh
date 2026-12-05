@@ -3,7 +3,8 @@ import type { Product3DTemplate } from "@/lib/3d/templates";
 type Vertex = { p: [number, number, number]; n: [number, number, number]; uv: [number, number] };
 type Primitive = { name: string; material: string; vertices: Vertex[]; indices: number[] };
 
-const PLACEHOLDER_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/rZ8AAAAASUVORK5CYII=";
+// A valid opaque 1x1 PNG is required: GLTFLoader decodes this placeholder before the admin texture is applied.
+const PLACEHOLDER_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR4nGP4DwQACfsD/fteaysAAAAASUVORK5CYII=";
 
 function quad(name: string, material: string, points: [number,number,number][], normal: [number,number,number], output: Primitive[]) {
   output.push({

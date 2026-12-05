@@ -20,6 +20,7 @@ declare module "react" {
         exposure?: string;
         "camera-orbit"?: string;
         "field-of-view"?: string;
+        "camera-target"?: string;
         "interaction-prompt"?: string;
         loading?: string;
         reveal?: string;
@@ -433,8 +434,8 @@ export function Product3DViewer({
               shadow-intensity="1"
               shadow-softness="0.8"
               exposure="1.05"
-              camera-orbit="35deg 72deg auto"
-              field-of-view="auto"
+              camera-orbit="0deg 75deg 2.5m" camera-target="0m 0m 0m"
+              field-of-view="35deg"
               interaction-prompt="basic"
               loading="eager"
               reveal="auto"
