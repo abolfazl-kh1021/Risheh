@@ -40,6 +40,7 @@ export type Product3DImageParams = {
 
 type ViewerModel = HTMLElement & {
   loaded?: boolean;
+  getDimensions?: () => { x: number; y: number; z: number };
   createTexture: (uri: string, mimeType?: string) => Promise<unknown>;
   model?: {
     materials?: Array<{
@@ -325,11 +326,44 @@ export function Product3DViewer({
       window.clearTimeout(loadTimeout);
     };
 
+    let rendererCanvas: HTMLCanvasElement | null = null;
+    const onContextLost = (event: Event) => {
+      event.preventDefault();
+      setFailed(true);
+      setModelLoaded(false);
+      setTexture("waiting");
+      setMessage("ارتباط گرافیکی WebGL مرورگر قطع شد. شتاب‌دهی سخت‌افزاری Chrome را فعال کنید و صفحه را دوباره بارگذاری کنید.");
+    };
+
     const onLoad = () => {
       finish();
-      setProgress(100);
-      setFailed(false);
-      setModelLoaded(true);
+      window.requestAnimationFrame(() => {
+        rendererCanvas = element.shadowRoot?.querySelector("canvas") ?? null;
+        const gl = rendererCanvas?.getContext("webgl2") ?? rendererCanvas?.getContext("webgl");
+        const dimensions = element.getDimensions?.();
+        const hasGeometry =
+          !!dimensions &&
+          Number.isFinite(dimensions.x) &&
+          Number.isFinite(dimensions.y) &&
+          Number.isFinite(dimensions.z) &&
+          Math.max(dimensions.x, dimensions.y, dimensions.z) > 0.001;
+
+        if (!gl) {
+          setFailed(true);
+          setMessage("مدل دریافت شده، اما مرورگر نتوانسته موتور گرافیکی WebGL را فعال کند. در Chrome گزینه Use graphics acceleration را روشن کنید و مرورگر را دوباره اجرا کنید.");
+          return;
+        }
+        if (!hasGeometry) {
+          setFailed(true);
+          setMessage("فایل مدل دریافت شده، اما هندسهٔ قابل نمایش در آن پیدا نشد.");
+          return;
+        }
+
+        rendererCanvas.addEventListener("webglcontextlost", onContextLost);
+        setProgress(100);
+        setFailed(false);
+        setModelLoaded(true);
+      });
     };
 
     const onError = (event: Event) => {
@@ -373,6 +407,7 @@ export function Product3DViewer({
       element.removeEventListener("load", onLoad);
       element.removeEventListener("error", onError);
       element.removeEventListener("progress", onProgress);
+      rendererCanvas?.removeEventListener("webglcontextlost", onContextLost);
     };
   }, [ready, modelUrl, retryKey]);
 
@@ -485,13 +520,18 @@ export function Product3DViewer({
           )}
 
           {failed && (
-            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-surface-container-lowest p-6 text-center">
-              <MSymbol name="error" size={42} className="text-error" />
-              <p className="text-sm font-bold text-primary">مدل سه‌بعدی بارگذاری نشد</p>
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 overflow-y-auto bg-surface-container-lowest p-6 text-center">
+              <img
+                src={imageSrc}
+                alt={title}
+                className="max-h-56 max-w-[48%] rounded-2xl object-contain shadow-sm"
+              />
+              <MSymbol name="error" size={34} className="text-error" />
+              <p className="text-sm font-bold text-primary">نمای سه‌بعدی در این مرورگر اجرا نشد</p>
               <p className="max-w-md text-xs leading-6 text-on-surface-variant">{message}</p>
               <button
                 onClick={retry}
-                className="mt-2 flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-primary"
+                className="mt-1 flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-primary"
               >
                 <MSymbol name="refresh" size={16} />
                 تلاش دوباره
