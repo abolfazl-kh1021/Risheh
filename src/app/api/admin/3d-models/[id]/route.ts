@@ -15,6 +15,9 @@ export async function PATCH(req:NextRequest,ctx:{params:Promise<{id:string}>}){
  if(body.action==="notes"){await db.product3DModel.update({where:{id},data:{adminNotes:body.adminNotes?.trim().slice(0,1000)||null}});return NextResponse.json({ok:true,message:"یادداشت مدیریت ذخیره شد.",status:model.status})}
  if(body.action==="approve"){
   if(model.status!=="READY_FOR_REVIEW")return NextResponse.json({ok:false,error:"فقط پیش‌نمایش آماده بازبینی قابل تأیید است."},{status:409});
+  const eligible=await checkProduct3dEligibility(model.productId);if(!eligible.ok)return NextResponse.json({ok:false,error:eligible.error},{status:403});
+  const product=await db.artwork.findUnique({where:{id:model.productId},select:{status:true}});
+  if(product?.status!=="PUBLISHED")return NextResponse.json({ok:false,error:"محصول باید در فروشگاه منتشر شده باشد."},{status:409});
   await db.product3DModel.update({where:{id},data:{status:"APPROVED",approvedAt:new Date(),rejectionReason:null}});
  }else if(body.action==="publish"){
   if(model.status!=="APPROVED"&&model.status!=="PUBLISHED")return NextResponse.json({ok:false,error:"ابتدا پیش‌نمایش را تأیید کنید."},{status:409});
