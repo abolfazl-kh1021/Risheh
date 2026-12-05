@@ -337,9 +337,25 @@ export function Product3DViewer({
 
     const onLoad = () => {
       finish();
+      // model-viewer may create more than one canvas in its shadow root.
+      // Checking only the first canvas can report a false WebGL failure even
+      // when the renderer's actual canvas already has a working context.
       window.requestAnimationFrame(() => {
-        rendererCanvas = element.shadowRoot?.querySelector("canvas") ?? null;
-        const gl = rendererCanvas?.getContext("webgl2") ?? rendererCanvas?.getContext("webgl");
+        const canvases = Array.from(
+          element.shadowRoot?.querySelectorAll("canvas") ?? [],
+        );
+        const renderer = canvases
+          .map((canvas) => ({
+            canvas,
+            context:
+              canvas.getContext("webgl2") ??
+              canvas.getContext("webgl") ??
+              canvas.getContext("experimental-webgl"),
+          }))
+          .find((entry) => entry.context);
+
+        rendererCanvas = renderer?.canvas ?? null;
+        const gl = renderer?.context;
         const dimensions = element.getDimensions?.();
         const hasGeometry =
           !!dimensions &&
@@ -350,7 +366,7 @@ export function Product3DViewer({
 
         if (!gl) {
           setFailed(true);
-          setMessage("مدل دریافت شده، اما مرورگر نتوانسته موتور گرافیکی WebGL را فعال کند. در Chrome گزینه Use graphics acceleration را روشن کنید و مرورگر را دوباره اجرا کنید.");
+          setMessage("مدل دریافت شده، اما هیچ‌یک از بوم‌های موتور سه‌بعدی، WebGL فعال ندارند. وضعیت موتور گرافیکی مرورگر را بررسی کنید.");
           return;
         }
         if (!hasGeometry) {
