@@ -26,7 +26,7 @@ const SECTIONS = [
   { id: "overview", label: "پیشخوان و دید کلی", icon: "dashboard" },
   { id: "artisans", label: "مدیریت استادکاران و اعضا", icon: "group" },
   { id: "plans", label: "پلن‌ها و حق عضویت‌ها", icon: "card_membership" },
-  { id: "studio3d", label: "استودیو مدل سه‌بعدی", icon: "view_in_ar" },
+  { id: "studio3d", label: "مدیریت نمای سه‌بعدی", icon: "view_in_ar" },
   { id: "imageStudio", label: "استودیوی تصاویر هوشمند", icon: "image" },
   { id: "transactions", label: "تراکنش‌ها و درآمدها", icon: "payments" },
   { id: "discounts", label: "تخفیف‌ها و کدهای هدیه", icon: "sell" },

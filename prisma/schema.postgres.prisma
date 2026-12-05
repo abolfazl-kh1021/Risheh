@@ -494,10 +494,12 @@ model Product3DModel {
   productId        String
   product          Artwork   @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  modelUrl         String?   // storage key of the GLB (served via /api/3d-models/[id]/file)
-  previewUrl       String?   // optional poster image
+  modelUrl         String?   // legacy GLB storage key; template records leave it null
+  previewUrl       String?   // selected product image
+  templateId       String?   // reusable online template identifier
+  imageIndex       Int       @default(0)
 
-  generationMethod String    @default("PROCEDURAL") // PROCEDURAL | IMPORTED
+  generationMethod String    @default("TEMPLATE") // TEMPLATE for online reusable geometry; PROCEDURAL/IMPORTED are legacy
   productType      String    @default("FRAMED_ARTWORK") // FRAMED_ARTWORK | FLAT_ARTWORK | DECORATIVE_PLATE | TEXTILE | POTTERY | IMPORTED
 
   status           String    @default("PENDING") // PENDING | PROCESSING | READY_FOR_REVIEW | APPROVED | PUBLISHED | REJECTED | FAILED
@@ -505,8 +507,8 @@ model Product3DModel {
   width            Float?
   height           Float?
   depth            Float?
-  params           String?   // JSON generator parameters used by the Python package
-  metadata         String?   // JSON validation report (meshes, vertices, bounds…)
+  params           String?   // JSON image placement and template configuration
+  metadata         String?   // JSON template version and audit metadata
 
   adminNotes       String?
   rejectionReason  String?

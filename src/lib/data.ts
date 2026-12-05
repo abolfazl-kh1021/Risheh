@@ -260,14 +260,14 @@ async function loadPublicCatalog(): Promise<{
   // non-Gold workshop's product, the URL is never attached (defense in depth;
   // generation itself is already blocked server-side for non-Gold plans).
   const published3d = await db.product3DModel.findMany({
-    where: { status: "PUBLISHED" },
+    where: { status: "PUBLISHED", templateId: { not: null } },
     select: { id: true, productId: true },
     orderBy: { publishedAt: "desc" },
   });
   const model3dByProduct = new Map<string, string>();
   for (const m of published3d) {
     if (!model3dByProduct.has(m.productId)) {
-      model3dByProduct.set(m.productId, `/api/3d-models/${m.id}/file`);
+      model3dByProduct.set(m.productId, `/3d-viewer/${m.id}`);
     }
   }
   for (const a of artworks) {
