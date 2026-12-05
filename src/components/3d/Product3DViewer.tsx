@@ -410,6 +410,7 @@ export function Product3DViewer({
 
     const loadTimeout = window.setTimeout(() => {
       if (!element.loaded && !disposed) {
+        requestController.abort();
         setFailed(true);
         setMessage(
           modelAssigned
