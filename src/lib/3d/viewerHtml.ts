@@ -249,9 +249,10 @@ export async function generateViewerHtml(args: {
   title: string;
   sellerName: string;
   productId: string;
+  origin?: string;
 }): Promise<string> {
   const { loadProductImage } = await import("@/lib/3d/imageSource"); // lazy: keeps DB deps out of pure helpers
-  const source = await loadProductImage(args.imageSrc);
+  const source = await loadProductImage(args.imageSrc, args.origin);
   const jpeg = await composeTexture(source, args.template.textureAspectRatio, args.params);
   const glb = buildTemplateGlb(args.template, jpeg);
   return buildViewerHtml({

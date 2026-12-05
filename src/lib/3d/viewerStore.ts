@@ -13,7 +13,7 @@ export function readViewerParams(raw: string | null | undefined): ViewerImagePar
 }
 
 /** (Re)generates and stores the standalone viewer HTML of one model row. Returns the HTML. */
-export async function regenerateViewerHtml(modelId: string): Promise<string> {
+export async function regenerateViewerHtml(modelId: string, origin?: string): Promise<string> {
   const model = await db.product3DModel.findUnique({
     where: { id: modelId },
     include: { product: { include: { seller: { select: { name: true, shopTitle: true } } } } },
@@ -31,6 +31,7 @@ export async function regenerateViewerHtml(modelId: string): Promise<string> {
     title: model.product.title,
     sellerName: model.product.seller.shopTitle ?? model.product.seller.name,
     productId: model.productId,
+    origin,
   });
   await db.product3DModel.update({ where: { id: modelId }, data: { viewerHtml: html, viewerHtmlAt: new Date() } });
   return html;

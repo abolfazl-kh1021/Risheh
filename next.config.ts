@@ -2,6 +2,13 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // 3D viewer generator reads product images from public/ inside server functions (Vercel does not bundle public/ by default).
+  outputFileTracingIncludes: {
+    "/api/admin/3d-models": ["./public/assets/img/**/*", "./public/uploads/**/*"],
+    "/api/admin/3d-models/[id]": ["./public/assets/img/**/*", "./public/uploads/**/*"],
+    "/api/admin/3d-models/[id]/html": ["./public/assets/img/**/*", "./public/uploads/**/*"],
+    "/3d-viewer/[modelId]": ["./public/assets/img/**/*", "./public/uploads/**/*"],
+  },
   typescript: {
     ignoreBuildErrors: true,
   },

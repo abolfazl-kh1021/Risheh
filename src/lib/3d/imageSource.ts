@@ -19,7 +19,7 @@ async function fetchBytes(url: string): Promise<Buffer> {
   return buf;
 }
 
-export async function loadProductImage(src: string): Promise<Buffer> {
+export async function loadProductImage(src: string, origin?: string): Promise<Buffer> {
   const clean = src.split("?")[0];
 
   if (clean.startsWith("/assets/img/") || clean.startsWith("/uploads/")) {
@@ -27,12 +27,11 @@ export async function loadProductImage(src: string): Promise<Buffer> {
     if (!file.startsWith(PUBLIC_DIR + path.sep)) throw new Error("مسیر تصویر نامعتبر است.");
     try {
       const buf = await fs.readFile(file);
-      if (!buf.length || buf.length > MAX_BYTES) throw new Error("اندازه تصویر محصول معتبر نیست.");
-      return buf;
-    } catch (error) {
-      if (error instanceof Error && error.message.startsWith("اندازه")) throw error;
-      throw new Error("فایل تصویر محصول روی سرور پیدا نشد.");
-    }
+      if (buf.length && buf.length <= MAX_BYTES) return buf;
+    } catch { /* not bundled with the function: fall back to the site's own CDN below */ }
+    const base = origin || process.env.NEXT_PUBLIC_SITE_URL || (process.env.VERCEL_URL ? "https://" + process.env.VERCEL_URL : "");
+    if (!base) throw new Error("فایل تصویر محصول روی سرور پیدا نشد.");
+    return fetchBytes(base.replace(/\/$/, "") + clean);
   }
 
   const studio = /^\/api\/image-studio\/assets\/([^/]+)\/image$/.exec(clean);
