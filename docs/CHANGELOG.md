@@ -2,6 +2,20 @@
 
 All notable changes. Dates are build-session-relative (single working session).
 
+## [Unreleased] — 360° viewer as generated standalone HTML (2026-12-05)
+
+- **feat(3d): admin-selected product image → standalone HTML viewer file.**
+  `src/lib/3d/viewerHtml.ts` composes the texture on the server (same placement
+  maths as the admin preview), embeds it in a validated GLB and emits a
+  self-contained page modelled on `Risheh_Artwork_3D_Viewer.html`. Stored in
+  `product_3d_models.viewerHtml` (migration `20261205230000_3d_viewer_html`).
+- `/3d-viewer/[modelId]` is now a route handler serving that HTML (PUBLISHED
+  model + PUBLISHED product + Gold workshop only). Page has back button,
+  rotate toggle, reset, fullscreen, buy link and a load-failure fallback.
+- Admin rows get «صفحه HTML» / «دانلود فایل» (`/api/admin/3d-models/[id]/html`).
+- fix(3d): glTF V coordinate flipped so artwork textures are upright.
+- chore: removed unused legacy `Spin360` component.
+
 ## [0.16.2] — Postgres migration catch-up (fixes Docker/CI seed crash) (2026-12-03)
 
 - **fix(db): new migration `20261203100000_plan_ladder_and_3d_studio`.**

@@ -498,6 +498,8 @@ model Product3DModel {
   depth            Float?
   params           String?   // JSON image placement and template configuration
   metadata         String?   // JSON template version and audit metadata
+  viewerHtml       String?   // generated self-contained 360° viewer page (HTML with embedded GLB)
+  viewerHtmlAt     DateTime? // when viewerHtml was generated
 
   adminNotes       String?
   rejectionReason  String?

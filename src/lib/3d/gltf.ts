@@ -139,7 +139,8 @@ export function buildTemplateGltf(template:Product3DTemplate) {
   const meshes=primitives.map((primitive)=>{
     const positions=new Float32Array(primitive.vertices.flatMap(v=>v.p));
     const normals=new Float32Array(primitive.vertices.flatMap(v=>v.n));
-    const uvs=new Float32Array(primitive.vertices.flatMap(v=>v.uv));
+    // glTF's UV origin is the TOP-left of the image, the geometry above is authored bottom-up -> flip V so images are upright.
+    const uvs=new Float32Array(primitive.vertices.flatMap(v=>[v.uv[0],1-v.uv[1]]));
     const indices=new Uint16Array(primitive.indices);
     const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
     for(let i=0;i<positions.length;i+=3)for(let axis=0;axis<3;axis++){min[axis]=Math.min(min[axis],positions[i+axis]);max[axis]=Math.max(max[axis],positions[i+axis])}
