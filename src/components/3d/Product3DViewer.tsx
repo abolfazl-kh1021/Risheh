@@ -319,28 +319,32 @@ export function Product3DViewer({
     const element = ref.current;
     if (!element) return;
 
+    let disposed = false;
     let finished = false;
+    let modelAssigned = false;
+    let rendererCanvas: HTMLCanvasElement | null = null;
+    let modelBlobUrl: string | null = null;
+    const requestController = new AbortController();
+
     const finish = () => {
       if (finished) return;
       finished = true;
       window.clearTimeout(loadTimeout);
     };
 
-    let rendererCanvas: HTMLCanvasElement | null = null;
     const onContextLost = (event: Event) => {
       event.preventDefault();
       setFailed(true);
       setModelLoaded(false);
       setTexture("waiting");
-      setMessage("ارتباط گرافیکی WebGL مرورگر قطع شد. شتاب‌دهی سخت‌افزاری Chrome را فعال کنید و صفحه را دوباره بارگذاری کنید.");
+      setMessage("ارتباط گرافیکی WebGL حین نمایش مدل قطع شد. صفحه را دوباره بارگذاری کنید.");
     };
 
     const onLoad = () => {
       finish();
-      // model-viewer may create more than one canvas in its shadow root.
-      // Checking only the first canvas can report a false WebGL failure even
-      // when the renderer's actual canvas already has a working context.
       window.requestAnimationFrame(() => {
+        if (disposed) return;
+
         const canvases = Array.from(
           element.shadowRoot?.querySelectorAll("canvas") ?? [],
         );
@@ -355,7 +359,6 @@ export function Product3DViewer({
           .find((entry) => entry.context);
 
         rendererCanvas = renderer?.canvas ?? null;
-        const gl = renderer?.context;
         const dimensions = element.getDimensions?.();
         const hasGeometry =
           !!dimensions &&
@@ -364,14 +367,14 @@ export function Product3DViewer({
           Number.isFinite(dimensions.z) &&
           Math.max(dimensions.x, dimensions.y, dimensions.z) > 0.001;
 
-        if (!gl) {
+        if (!renderer?.context) {
           setFailed(true);
-          setMessage("مدل دریافت شده، اما هیچ‌یک از بوم‌های موتور سه‌بعدی، WebGL فعال ندارند. وضعیت موتور گرافیکی مرورگر را بررسی کنید.");
+          setMessage("فایل مدل بارگذاری شد، اما موتور گرافیکی قابل دسترس برای نمایش آن پیدا نشد.");
           return;
         }
         if (!hasGeometry) {
           setFailed(true);
-          setMessage("فایل مدل دریافت شده، اما هندسهٔ قابل نمایش در آن پیدا نشد.");
+          setMessage("فایل مدل دریافت شد، اما هندسهٔ قابل نمایش در آن پیدا نشد.");
           return;
         }
 
@@ -386,11 +389,15 @@ export function Product3DViewer({
       finish();
       const detail = (event as ViewerErrorEvent).detail;
       const type = detail?.type;
+      const sourceMessage = detail?.sourceEvent?.message;
+      console.error("[Risheh 3D] model-viewer error", { type, sourceMessage });
       setFailed(true);
       setMessage(
         type === "webglcontextlost"
-          ? "ارتباط گرافیکی مرورگر قطع شد. صفحه را دوباره بارگذاری کنید."
-          : "فایل مدل سه‌بعدی قابل بارگذاری یا پردازش نیست.",
+          ? "ارتباط گرافیکی WebGL حین نمایش مدل قطع شد."
+          : sourceMessage
+            ? `موتور سه‌بعدی نتوانست فایل را پردازش کند: ${sourceMessage}`
+            : `موتور سه‌بعدی نتوانست مدل را پردازش کند${type ? ` (\${type})` : ""}.`,
       );
     };
 
@@ -402,28 +409,101 @@ export function Product3DViewer({
     };
 
     const loadTimeout = window.setTimeout(() => {
-      if (!element.loaded) {
+      if (!element.loaded && !disposed) {
         setFailed(true);
-        setMessage("بارگذاری مدل بیش از حد طول کشید. اتصال شبکه یا دسترسی به فایل مدل را بررسی کنید.");
+        setMessage(
+          modelAssigned
+            ? "فایل GLTF از سرور دریافت شد، اما موتور سه‌بعدی آن را در زمان مجاز آماده نکرد. جزئیات خطا در Console مرورگر ثبت شده است."
+            : "پاسخ فایل مدل از سرور دریافت نشد. اتصال شبکه، وضعیت نشست ورود و پاسخ API مدل را بررسی کنید.",
+        );
       }
-    }, 30000);
+    }, 45000);
 
     element.addEventListener("load", onLoad);
     element.addEventListener("error", onError);
     element.addEventListener("progress", onProgress);
 
+    const loadModel = async () => {
+      try {
+        const response = await fetch(modelUrl, {
+          method: "GET",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { Accept: "model/gltf+json, application/json" },
+          signal: requestController.signal,
+        });
+
+        if (!response.ok) {
+          throw new Error(`درخواست فایل مدل از سرور با خطای HTTP ${response.status} روبه‌رو شد.`);
+        }
+
+        const contentType = response.headers.get("content-type") ?? "";
+        const modelText = await response.text();
+        if (!modelText.trim().startsWith("{")) {
+          throw new Error(
+            `سرور به‌جای فایل سه‌بعدی، پاسخ غیرمنتظره فرستاد (${contentType || "نوع محتوا نامشخص"}). ممکن است نشست دسترسی به Preview منقضی شده باشد.`,
+          );
+        }
+
+        let documentData: {
+          asset?: { version?: string };
+          meshes?: Array<{ primitives?: unknown[] }>;
+          buffers?: Array<{ uri?: string; byteLength?: number }>;
+          images?: Array<{ uri?: string }>;
+        };
+        try {
+          documentData = JSON.parse(modelText);
+        } catch {
+          throw new Error("پاسخ سرور فایل GLTF، JSON معتبر نیست.");
+        }
+
+        if (documentData.asset?.version !== "2.0") {
+          throw new Error("نسخهٔ فایل مدل سه‌بعدی معتبر نیست؛ GLTF نسخهٔ 2.0 مورد انتظار بود.");
+        }
+        if (!documentData.meshes?.some((mesh) => (mesh.primitives?.length ?? 0) > 0)) {
+          throw new Error("فایل GLTF دریافت شد، اما هیچ هندسه‌ای برای نمایش ندارد.");
+        }
+        if (!documentData.buffers?.some((buffer) => buffer.uri || (buffer.byteLength ?? 0) > 0)) {
+          throw new Error("بافر هندسی مدل در فایل GLTF وجود ندارد.");
+        }
+
+        if (disposed) return;
+
+        modelBlobUrl = URL.createObjectURL(
+          new Blob([modelText], { type: "model/gltf+json" }),
+        );
+        modelAssigned = true;
+        element.setAttribute("src", modelBlobUrl);
+      } catch (error) {
+        if (disposed) return;
+        finish();
+        console.error("[Risheh 3D] model request failed", error);
+        setFailed(true);
+        setMessage(
+          error instanceof Error
+            ? error.name === "AbortError"
+              ? "زمان دریافت فایل مدل از سرور به پایان رسید."
+              : error.message
+            : "دریافت فایل مدل سه‌بعدی ناموفق بود.",
+        );
+      }
+    };
+
     if (element.loaded) {
       onLoad();
     } else {
-      element.setAttribute("src", modelUrl);
+      void loadModel();
     }
 
     return () => {
+      disposed = true;
       finish();
+      requestController.abort();
+      rendererCanvas?.removeEventListener("webglcontextlost", onContextLost);
       element.removeEventListener("load", onLoad);
       element.removeEventListener("error", onError);
       element.removeEventListener("progress", onProgress);
-      rendererCanvas?.removeEventListener("webglcontextlost", onContextLost);
+      if (modelBlobUrl) URL.revokeObjectURL(modelBlobUrl);
     };
   }, [ready, modelUrl, retryKey]);
 
