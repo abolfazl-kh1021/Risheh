@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
   const productId = req.nextUrl.searchParams.get("productId") ?? undefined;
   const rows = await db.product3DModel.findMany({
     omit: { viewerHtml: true },
-    where: { ...(productId ? { productId } : {}) },
+    where: { generationMethod: "IMAGE_TO_3D", ...(productId ? { productId } : {}) },
     include: {
       product: {
         select: {
