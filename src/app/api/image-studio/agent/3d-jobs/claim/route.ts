@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
       generationClaimedAt: now,
       generationAttempts: { increment: 1 },
       generationProgress: 3,
-      generationStage: "برنامهٔ ویندوزی کار را دریافت کرد",
+      generationStage: "Notebook خصوصی Colab کار را دریافت کرد",
       generationError: null,
     },
   });
