@@ -1,5 +1,7 @@
 # برنامهٔ محلی استودیوی ریشه (Windows)
 
+> **وضعیت فعلی:** برای تولید مدل سه‌بعدی در نسخه فعلی ریشه، مسیر اصلی و پیشنهادی Notebook خصوصی Google Colab است. راهنمای جدید را در [docs/3D_COLAB_SETUP_FA.md](../docs/3D_COLAB_SETUP_FA.md) و Notebook را در [colab/Risheh_Private_Stable_Fast_3D.ipynb](../colab/Risheh_Private_Stable_Fast_3D.ipynb) ببینید. این برنامه ویندوزی مسیر قدیمی/جایگزین است و برای پردازش Colab لازم نیست. هم‌زمان برنامه ویندوزی و Notebook را برای یک صف اجرا نکنید؛ هر دو از صف 3D مشترک کار می‌گیرند.
+
 این برنامه به‌صورت امن به API سایت ریشه وصل می‌شود و دو نوع کار را از صف PostgreSQL دریافت می‌کند:
 
 1. **پردازش تصویر محصول:** حذف پس‌زمینه با U2Net روی CPU و ذخیرهٔ خروجی خصوصی WebP در ImageKit.
