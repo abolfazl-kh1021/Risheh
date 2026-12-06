@@ -9,6 +9,7 @@ from typing import Any
 SERVICE_NAME = "RishehImageStudio"
 TOKEN_USERNAME = "image-studio-agent"
 HF_TOKEN_USERNAME = "huggingface-stable-fast-3d"
+VERCEL_BYPASS_USERNAME = "vercel-preview-protection-bypass"
 
 
 def app_data_dir() -> Path:
@@ -83,3 +84,25 @@ def save_hf_token(token: str) -> None:
         raise RuntimeError(
             "ذخیره امن توکن Hugging Face در Windows Credential Manager ناموفق بود."
         ) from exc
+
+
+def load_vercel_bypass_token() -> str:
+    try:
+        import keyring
+        return keyring.get_password(SERVICE_NAME, VERCEL_BYPASS_USERNAME) or ""
+    except Exception:
+        return ""
+
+
+def save_vercel_bypass_token(token: str) -> None:
+    try:
+        import keyring
+        if token.strip():
+            keyring.set_password(SERVICE_NAME, VERCEL_BYPASS_USERNAME, token.strip())
+        else:
+            try:
+                keyring.delete_password(SERVICE_NAME, VERCEL_BYPASS_USERNAME)
+            except keyring.errors.PasswordDeleteError:
+                pass
+    except Exception as exc:
+        raise RuntimeError("ذخیره امن توکن دسترسی Preview در Windows Credential Manager ناموفق بود.") from exc

@@ -38,6 +38,7 @@ class RishehImageStudioApp:
         self.api_url_var = tk.StringVar(value=str(stored.get("api_base_url") or ""))
         self.token_var = tk.StringVar(value=config_store.load_agent_token())
         self.hf_token_var = tk.StringVar(value=config_store.load_hf_token())
+        self.vercel_bypass_var = tk.StringVar(value=config_store.load_vercel_bypass_token())
         self.model_var = tk.StringVar(value="u2net")
         self.status_var = tk.StringVar(value="برنامه آماده اتصال است.")
         self.queue_var = tk.StringVar(value="صف: —")
@@ -76,9 +77,11 @@ class RishehImageStudioApp:
         ttk.Label(settings, text="توکن برنامه محلی").grid(row=1, column=0, sticky="e", padx=6, pady=5)
         ttk.Entry(settings, textvariable=self.token_var, show="•", justify="left").grid(row=1, column=1, sticky="ew", padx=6, pady=5)
 
-        ttk.Label(settings, text="توکن رایگان Hugging Face (اختیاری)").grid(row=2, column=0, sticky="e", padx=6, pady=5)
-        ttk.Entry(settings, textvariable=self.hf_token_var, show="•", justify="left").grid(row=2, column=1, sticky="ew", padx=6, pady=5)
-        ttk.Label(settings, text="مدل حذف پس‌زمینه").grid(row=3, column=0, sticky="e", padx=6, pady=5)
+        ttk.Label(settings, text="توکن دسترسی Preview در Vercel (اختیاری)").grid(row=2, column=0, sticky="e", padx=6, pady=5)
+        ttk.Entry(settings, textvariable=self.vercel_bypass_var, show="•", justify="left").grid(row=2, column=1, sticky="ew", padx=6, pady=5)
+        ttk.Label(settings, text="توکن رایگان Hugging Face (اختیاری)").grid(row=3, column=0, sticky="e", padx=6, pady=5)
+        ttk.Entry(settings, textvariable=self.hf_token_var, show="•", justify="left").grid(row=3, column=1, sticky="ew", padx=6, pady=5)
+        ttk.Label(settings, text="مدل حذف پس‌زمینه").grid(row=4, column=0, sticky="e", padx=6, pady=5)
         model_box = ttk.Combobox(
             settings,
             textvariable=self.model_var,
@@ -86,10 +89,10 @@ class RishehImageStudioApp:
             state="readonly",
             width=18,
         )
-        model_box.grid(row=3, column=1, sticky="w", padx=6, pady=5)
+        model_box.grid(row=4, column=1, sticky="w", padx=6, pady=5)
 
         settings_actions = ttk.Frame(settings)
-        settings_actions.grid(row=4, column=0, columnspan=2, sticky="e", pady=(8, 0))
+        settings_actions.grid(row=5, column=0, columnspan=2, sticky="e", pady=(8, 0))
         ttk.Button(settings_actions, text="ذخیره تنظیمات", command=self.save_settings).pack(side="right", padx=4)
         ttk.Button(settings_actions, text="آزمایش اتصال", command=self.test_connection).pack(side="right", padx=4)
 
@@ -118,7 +121,7 @@ class RishehImageStudioApp:
         self.log_box.pack(fill="both", expand=True)
         ttk.Label(
             outer,
-            text="نکته: توکن Hugging Face اختیاری است و فقط در Windows Credential Manager ذخیره می‌شود. بدون توکن نیز Space عمومی قابل استفاده است، اما سهمیه و دسترسی صف محدودتر خواهد بود. مدل U2Net در اولین اجرا روی CPU دانلود می‌شود.",
+            text="نکته: اگر Vercel Preview با Authentication محافظت شده، توکن Automation Bypass آن را در فیلد Preview وارد کنید؛ احراز هویت توکن عامل همچنان جداگانه بررسی می‌شود. توکن Hugging Face اختیاری است. همهٔ توکن‌ها در Windows Credential Manager ذخیره می‌شوند.",
             wraplength=850,
         ).pack(anchor="e", pady=(10, 0))
 
@@ -161,7 +164,7 @@ class RishehImageStudioApp:
         if not self.agent_id:
             import uuid
             self.agent_id = uuid.uuid4().hex
-        return AgentApiClient(url, token, self.agent_id)
+        return AgentApiClient(url, token, self.agent_id, self.vercel_bypass_var.get().strip())
 
     def save_settings(self) -> bool:
         try:
@@ -169,7 +172,8 @@ class RishehImageStudioApp:
             config_store.save_config(self.api_url_var.get().strip().rstrip("/"), self.agent_id)
             config_store.save_agent_token(self.token_var.get().strip())
             config_store.save_hf_token(self.hf_token_var.get().strip())
-            self.log("تنظیمات ذخیره شد؛ توکن‌های عامل و Hugging Face در Windows Credential Manager نگهداری می‌شوند.")
+            config_store.save_vercel_bypass_token(self.vercel_bypass_var.get().strip())
+            self.log("تنظیمات ذخیره شد؛ توکن‌های عامل، Vercel و Hugging Face در Windows Credential Manager نگهداری می‌شوند.")
             return True
         except Exception as exc:
             messagebox.showerror("تنظیمات", str(exc))

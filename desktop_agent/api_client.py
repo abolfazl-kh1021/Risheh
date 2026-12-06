@@ -11,7 +11,13 @@ class AgentApiError(RuntimeError):
 
 
 class AgentApiClient:
-    def __init__(self, base_url: str, token: str, agent_id: str) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        token: str,
+        agent_id: str,
+        vercel_bypass_token: str | None = None,
+    ) -> None:
         self.base_url = base_url.rstrip("/") + "/"
         self.session = requests.Session()
         self.session.headers.update({
@@ -19,6 +25,11 @@ class AgentApiClient:
             "X-Image-Studio-Agent": agent_id,
             "Accept": "application/json",
         })
+        if vercel_bypass_token and vercel_bypass_token.strip():
+            # Preview deployments may have Vercel Authentication enabled.
+            # This header only bypasses deployment protection; API routes
+            # still enforce the separate IMAGE_STUDIO_AGENT_TOKEN.
+            self.session.headers["x-vercel-protection-bypass"] = vercel_bypass_token.strip()
 
     def _url(self, path: str) -> str:
         return urljoin(self.base_url, path.lstrip("/"))
