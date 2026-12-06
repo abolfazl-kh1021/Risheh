@@ -34,6 +34,14 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     ok: true,
+    configuration: {
+      imageKitReady: Boolean(
+        process.env.IMAGEKIT_PUBLIC_KEY &&
+        process.env.IMAGEKIT_PRIVATE_KEY &&
+        process.env.IMAGEKIT_URL_ENDPOINT
+      ),
+      agentTokenReady: Boolean(process.env.IMAGE_STUDIO_AGENT_TOKEN),
+    },
     models: rows.map((model) => ({
       id: model.id,
       productId: model.productId,

@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 
 type Props = { data: AppData; refresh: () => void };
+type SetupStatus = { imageKitReady: boolean; agentTokenReady: boolean };
 type ModelRow = {
   id: string;
   productId: string;
@@ -49,6 +50,7 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
   const [selected, setSelected] = useState<ArtworkDTO | null>(null);
   const [imageIndex, setImageIndex] = useState(0);
   const [models, setModels] = useState<ModelRow[]>([]);
+  const [setup, setSetup] = useState<SetupStatus>({ imageKitReady: false, agentTokenReady: false });
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<ModelRow | null>(null);
@@ -73,7 +75,10 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
         { cache: "no-store" },
       );
       const json = await response.json();
-      if (response.ok && json.ok) setModels(json.models as ModelRow[]);
+      if (response.ok && json.ok) {
+        setModels(json.models as ModelRow[]);
+        if (json.configuration) setSetup(json.configuration as SetupStatus);
+      }
     } catch (error) {
       console.error("[admin-3d] refresh failed", error);
     }
@@ -171,6 +176,20 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
         </div>
       </section>
 
+      {(!setup.imageKitReady || !setup.agentTokenReady) && (
+        <section className="rounded-2xl border border-error/25 bg-error-container/40 p-4">
+          <div className="flex items-start gap-2">
+            <MSymbol name="warning" size={20} className="text-error" />
+            <div className="flex-1">
+              <b className="text-xs text-on-error-container">تنظیمات لازم برای تولید کامل نیست</b>
+              <ul className="mt-2 list-disc space-y-1 pr-4 text-[11px] leading-5 text-on-error-container">
+                {!setup.imageKitReady && <li>در Vercel متغیرهای IMAGEKIT_PUBLIC_KEY، IMAGEKIT_PRIVATE_KEY و IMAGEKIT_URL_ENDPOINT را برای Preview و Production مقداردهی کنید.</li>}
+                {!setup.agentTokenReady && <li>در Vercel متغیر IMAGE_STUDIO_AGENT_TOKEN را تنظیم کنید و همان مقدار را در برنامهٔ ویندوزی وارد کنید.</li>}
+              </ul>
+            </div>
+          </div>
+        </section>
+      )}
       <section className="rounded-2xl bg-surface-container-lowest p-4 shadow-sm">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 font-bold text-primary">
