@@ -265,3 +265,60 @@ export async function generateViewerHtml(args: {
     glb,
   });
 }
+
+
+export type ImageTo3DViewerHtmlInput = {
+  title: string;
+  sellerName: string;
+  productId: string;
+  fallbackImage: string;
+  glbSrc: string;
+  standaloneGlb?: Buffer;
+};
+
+/** Viewer for an actual Image-to-3D GLB. standaloneGlb embeds the binary for HTML downloads. */
+export function buildImageTo3DViewerHtml(input: ImageTo3DViewerHtmlInput): string {
+  const productHref = "/#/product/" + encodeURIComponent(input.productId);
+  const modelSrc = input.standaloneGlb
+    ? "data:model/gltf-binary;base64," + input.standaloneGlb.toString("base64")
+    : input.glbSrc;
+  const title = esc(input.title);
+  const seller = esc(input.sellerName);
+  const fallback = esc(input.fallbackImage);
+  const href = esc(productHref);
+  const src = esc(modelSrc);
+  return [
+    "<!doctype html>",
+    '<html lang="fa" dir="rtl"><head>',
+    '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
+    '<meta name="robots" content="noindex"><title>نمای ۳۶۰ درجه — ' + title + ' | ریشه</title>',
+    '<script type="module" src="https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js"></script>',
+    "<style>",
+    "*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#f3f0e9;color:#242424;font-family:Vazirmatn,Tahoma,Arial,sans-serif;display:grid;place-items:center;padding:14px}",
+    "main{width:min(96vw,1040px);background:#fff;border:1px solid #ded9ce;border-radius:20px;padding:18px;box-shadow:0 16px 50px #00000012}",
+    ".top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}h1{font-size:clamp(16px,2.4vw,21px);margin:0;flex:1;min-width:180px}",
+    ".btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #ded9ce;background:#faf8f3;color:#242424;border-radius:11px;padding:9px 14px;font:inherit;font-size:12px;font-weight:700;text-decoration:none;cursor:pointer}",
+    ".btn.primary{background:#7a5a1e;border-color:#7a5a1e;color:#fff}.tag{font-size:10px;background:#e8f1ed;color:#286253;border-radius:999px;padding:5px 10px;font-weight:700}",
+    "p.sub{font-size:12px;line-height:2;color:#666;margin:5px 2px 12px}.stage{position:relative;min-height:430px;border-radius:14px;overflow:hidden;background:radial-gradient(circle at 50% 40%,#fff,#ebe7df)}",
+    "model-viewer{display:block;width:100%;height:min(72vh,700px);min-height:430px;--poster-color:transparent}.state{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;text-align:center;padding:20px;background:#f7f5f0ef;color:#4b453c;font-size:13px}",
+    ".state[hidden]{display:none}.state img{max-width:min(55%,280px);max-height:34vh;object-fit:contain;border-radius:12px}.spinner{width:34px;height:34px;border-radius:50%;border:3px solid #e0d9ce;border-top-color:#7a5a1e;animation:spin 1s linear infinite}",
+    "@keyframes spin{to{transform:rotate(360deg)}}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.hint{font-size:11px;line-height:2;color:#81796c;margin:12px 3px 0}",
+    "</style></head><body><main>",
+    '<div class="top"><a class="btn primary" id="back" href="' + href + '">← بازگشت به محصول</a><h1>' + title + '</h1><span class="tag">بازسازی سه‌بعدی با هوش مصنوعی</span></div>',
+    '<p class="sub">کارگاه ' + seller + ' • مدل از تصویر محصول بازسازی شده است.<br>با ماوس یا انگشت بکشید تا مدل بچرخد؛ برای بزرگ‌نمایی اسکرول یا دو انگشت را به‌کار ببرید.</p>',
+    '<div class="stage" id="stage"><model-viewer id="model" src="' + src + '" alt="مدل سه‌بعدی ' + title + '" camera-controls auto-rotate auto-rotate-delay="0" rotation-per-second="18deg" shadow-intensity="1" shadow-softness=".8" exposure="1.05" camera-orbit="35deg 72deg auto" interaction-prompt="auto" touch-action="pan-y" loading="eager"></model-viewer>',
+    '<div class="state" id="loading"><div class="spinner"></div><b>در حال بارگذاری مدل سه‌بعدی…</b><span>فایل واقعی GLB در حال دریافت است.</span></div>',
+    '<div class="state" id="failed" hidden><img src="' + fallback + '" alt="' + title + '"><b>مدل سه‌بعدی بارگذاری نشد</b><span id="error">اتصال اینترنت یا دسترسی به فایل مدل را بررسی کنید.</span><button class="btn" type="button" onclick="location.reload()">تلاش دوباره</button></div></div>',
+    '<div class="actions"><button class="btn" id="rotate" type="button">توقف چرخش خودکار</button><button class="btn" id="reset" type="button">بازنشانی زاویه</button><button class="btn" id="full" type="button">تمام‌صفحه</button><a class="btn" href="' + href + '">مشاهدهٔ صفحهٔ محصول</a></div>',
+    '<p class="hint">این مدل با هوش مصنوعی و از روی یک تصویر ساخته شده است؛ بنابراین جزئیات پشت و بخش‌های پنهان کالا تخمین زده می‌شوند و لزوماً با شیء فیزیکی یکسان نیستند.</p>',
+    "</main><script>",
+    "(function(){var mv=document.getElementById('model'),loading=document.getElementById('loading'),failed=document.getElementById('failed'),error=document.getElementById('error');var finished=false,timer=setTimeout(function(){fail('مهلت بارگذاری مدل به پایان رسید. اتصال شبکه و دسترسی فایل را بررسی کنید.')},35000);",
+    "function ok(){if(finished)return;finished=true;clearTimeout(timer);loading.hidden=true}function fail(message){if(finished)return;finished=true;clearTimeout(timer);loading.hidden=true;failed.hidden=false;if(message)error.textContent=message}",
+    "mv.addEventListener('load',ok);mv.addEventListener('error',function(e){var d=e.detail||{};fail(d.sourceEvent&&d.sourceEvent.message?d.sourceEvent.message:'موتور سه‌بعدی نتوانست فایل GLB را بخواند.')});",
+    "document.getElementById('rotate').addEventListener('click',function(e){var on=mv.hasAttribute('auto-rotate');if(on)mv.removeAttribute('auto-rotate');else mv.setAttribute('auto-rotate','');e.currentTarget.textContent=on?'شروع چرخش خودکار':'توقف چرخش خودکار'});",
+    "document.getElementById('reset').addEventListener('click',function(){mv.cameraOrbit='35deg 72deg auto';mv.fieldOfView='auto';if(mv.jumpCameraToGoal)mv.jumpCameraToGoal()});",
+    "document.getElementById('full').addEventListener('click',function(){var s=document.getElementById('stage');if(document.fullscreenElement)document.exitFullscreen();else if(s.requestFullscreen)s.requestFullscreen()});",
+    "document.getElementById('back').addEventListener('click',function(e){try{if(document.referrer&&new URL(document.referrer).origin===location.origin&&history.length>1){e.preventDefault();history.back()}}catch(_){}});})();",
+    "</script></body></html>"
+  ].join("\n");
+}
