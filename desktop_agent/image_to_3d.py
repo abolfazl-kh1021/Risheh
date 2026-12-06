@@ -141,10 +141,12 @@ class StableFast3DClient:
                 for line in stream.iter_lines(decode_unicode=True):
                     if time.monotonic() - started > self.max_wait_seconds:
                         raise StableFast3DError("زمان انتظار در صف GPU رایگان به پایان رسید؛ کار را دوباره از پنل مدیر اجرا کنید.")
-                    if not line or not line.startswith("data:"):
+                    if not line:
                         continue
                     if isinstance(line, bytes):
                         line = line.decode("utf-8", "replace")
+                    if not line.startswith("data:"):
+                        continue
                     payload = line[5:].strip()
                     try:
                         event = json.loads(payload)
