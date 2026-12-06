@@ -134,7 +134,7 @@ export async function POST(req: NextRequest) {
         status: "PENDING",
         generationProgress: 0,
         generationError: null,
-        generationStage: "در انتظار برنامهٔ پردازش ویندوزی",
+        generationStage: "در انتظار اجرای Notebook خصوصی Colab",
         generationAttempts: 0,
         generationAgentId: null,
         generationClaimedAt: null,
@@ -161,6 +161,6 @@ export async function POST(req: NextRequest) {
     id: row.id,
     version: row.version,
     status: row.status,
-    message: "درخواست تولید مدل سه‌بعدی ثبت شد. برنامهٔ ویندوزی استودیوی ریشه را باز و پردازش را شروع کنید.",
+    message: "درخواست تولید مدل سه‌بعدی ثبت شد. Notebook خصوصی ریشه در Google Colab را باز و سلول پردازش را اجرا کنید.",
   }, { status: 201, headers: { "Cache-Control": "no-store" } });
 }
