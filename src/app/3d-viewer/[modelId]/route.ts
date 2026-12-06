@@ -14,7 +14,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ modelId: string
     where: { id: modelId },
     include: { product: { select: { title: true, images: true, status: true, seller: { select: { name: true, shopTitle: true, planId: true } } } } },
   });
-  if (!model || model.status !== "PUBLISHED" || model.product.status !== "PUBLISHED" || model.product.seller.planId !== "gold") {
+  if (!model || model.generationMethod !== "IMAGE_TO_3D" || model.status !== "PUBLISHED" || model.product.status !== "PUBLISHED" || model.product.seller.planId !== "gold") {
     return new Response(NOT_FOUND, { status: 404, headers: HTML });
   }
 

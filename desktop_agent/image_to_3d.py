@@ -143,15 +143,18 @@ class StableFast3DClient:
                         raise StableFast3DError("زمان انتظار در صف GPU رایگان به پایان رسید؛ کار را دوباره از پنل مدیر اجرا کنید.")
                     if not line or not line.startswith("data:"):
                         continue
+                    if isinstance(line, bytes):
+                        line = line.decode("utf-8", "replace")
                     payload = line[5:].strip()
                     try:
                         event = json.loads(payload)
                     except ValueError:
                         continue
+                    event_type = event.get("msg")
+                    if event_type in {"queue_full", "unexpected_error"}:
+                        raise StableFast3DError("صف سرویس GPU رایگان در دسترس نیست یا ظرفیت آن تکمیل شده است؛ بعداً دوباره تلاش کنید.")
                     if str(event.get("event_id") or "") != event_id:
                         continue
-
-                    event_type = event.get("msg")
                     if event_type == "estimation":
                         eta = event.get("rank_eta")
                         if isinstance(eta, (int, float)):

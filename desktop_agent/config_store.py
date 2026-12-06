@@ -75,7 +75,10 @@ def save_hf_token(token: str) -> None:
         if token.strip():
             keyring.set_password(SERVICE_NAME, HF_TOKEN_USERNAME, token.strip())
         else:
-            keyring.delete_password(SERVICE_NAME, HF_TOKEN_USERNAME)
+            try:
+                keyring.delete_password(SERVICE_NAME, HF_TOKEN_USERNAME)
+            except keyring.errors.PasswordDeleteError:
+                pass
     except Exception as exc:
         raise RuntimeError(
             "ذخیره امن توکن Hugging Face در Windows Credential Manager ناموفق بود."
