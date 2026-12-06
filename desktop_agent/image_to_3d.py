@@ -226,11 +226,9 @@ class StableFast3DClient:
             background_state = removed[2] if len(removed) > 2 else None
             background_removed = True
 
-        if background_state is None:
-            raise StableFast3DError(
-                "مدل نتوانست سوژه را برای بازسازی آماده کند. تصویر واضح‌تری انتخاب کنید و فضای اطراف کالا را بیشتر کنید."
-            )
-
+        # Gradio State outputs are intentionally redacted as null in the API
+        # response. The actual resized foreground remains in the server-side
+        # session state and is restored by using the same session_hash below.
         generated = self._queue_call(
             endpoints["run_button"],
             ["Run", uploaded_path, background_state, DEFAULT_FOREGROUND_RATIO, "None", -1, DEFAULT_TEXTURE_SIZE],

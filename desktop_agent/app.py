@@ -307,35 +307,6 @@ class RishehImageStudioApp:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=2)
 
-    def _on_close(self) -> None:
-        if self.closing:
-            return
-        if self.worker_thread and self.worker_thread.is_alive():
-            self.closing = True
-            self.stop_event.set()
-            self.pause_event.clear()
-            self.emit("status", "پس از پایان تصویر جاری، برنامه بسته می‌شود…")
-            self.log("بستن برنامه درخواست شد؛ منتظر تعیین تکلیف تصویر جاری می‌مانیم.")
-            self.root.after(500, self._finish_close)
-            return
-        self.root.destroy()
-
-    def _finish_close(self) -> None:
-        if self.worker_thread and self.worker_thread.is_alive():
-            self.root.after(500, self._finish_close)
-        else:
-            self.root.destroy()
-
-
-def main() -> None:
-    root = tk.Tk()
-    RishehImageStudioApp(root)
-    root.mainloop()
-
-
-if __name__ == "__main__":
-    main()
-
 
     def _process_3d_job(self, api: AgentApiClient, job: dict) -> None:
         model_id = str(job.get("modelId") or "")
@@ -398,3 +369,32 @@ if __name__ == "__main__":
         finally:
             heartbeat_stop.set()
             heartbeat_thread.join(timeout=2)
+
+    def _on_close(self) -> None:
+        if self.closing:
+            return
+        if self.worker_thread and self.worker_thread.is_alive():
+            self.closing = True
+            self.stop_event.set()
+            self.pause_event.clear()
+            self.emit("status", "پس از پایان تصویر جاری، برنامه بسته می‌شود…")
+            self.log("بستن برنامه درخواست شد؛ منتظر تعیین تکلیف تصویر جاری می‌مانیم.")
+            self.root.after(500, self._finish_close)
+            return
+        self.root.destroy()
+
+    def _finish_close(self) -> None:
+        if self.worker_thread and self.worker_thread.is_alive():
+            self.root.after(500, self._finish_close)
+        else:
+            self.root.destroy()
+
+
+def main() -> None:
+    root = tk.Tk()
+    RishehImageStudioApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
