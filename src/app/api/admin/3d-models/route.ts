@@ -142,7 +142,7 @@ export async function POST(req: NextRequest) {
         params: JSON.stringify({ foregroundRatio: 0.85, textureSize: 1024 }),
         metadata: JSON.stringify({
           provider: "stabilityai/stable-fast-3d",
-          providerUrl: "https://huggingface.co/spaces/stabilityai/stable-fast-3d",
+          providerUrl: "https://github.com/Stability-AI/stable-fast-3d",
           source: "image-to-3d",
           sourceImageIndex: imageIndex,
           createdBy: user.name,
