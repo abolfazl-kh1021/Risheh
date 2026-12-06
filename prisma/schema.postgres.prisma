@@ -520,6 +520,7 @@ model Product3DModel {
   generationAgentId    String?
   generationClaimedAt  DateTime?
   generationProvider   String?
+  generationStage      String?
 
   adminNotes       String?
   rejectionReason  String?

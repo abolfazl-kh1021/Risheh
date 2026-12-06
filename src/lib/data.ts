@@ -260,7 +260,7 @@ async function loadPublicCatalog(): Promise<{
   // non-Gold workshop's product, the URL is never attached (defense in depth;
   // generation itself is already blocked server-side for non-Gold plans).
   const published3d = await db.product3DModel.findMany({
-    where: { status: "PUBLISHED", templateId: { not: null } },
+    where: { status: "PUBLISHED", OR: [{ templateId: { not: null } }, { generationMethod: "IMAGE_TO_3D", modelUrl: { not: null } }] },
     select: { id: true, productId: true },
     orderBy: { publishedAt: "desc" },
   });
