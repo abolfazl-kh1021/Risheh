@@ -24,13 +24,16 @@ export async function loadProductImage(src: string, origin?: string): Promise<Bu
 
   // Product catalog images can be absolute ImageKit URLs. Only allow the
   // configured ImageKit host, never arbitrary remote URLs (SSRF protection).
-  if (/^https:\\/\\//i.test(src)) {
+  if (src.startsWith("https://")) {
     const endpoint = process.env.IMAGEKIT_URL_ENDPOINT;
     if (!endpoint) throw new Error("ImageKit برای دریافت تصویر محصول پیکربندی نشده است.");
     const allowedHost = new URL(endpoint).host.toLowerCase();
     const parsed = new URL(src);
     if (parsed.protocol !== "https:" || parsed.host.toLowerCase() !== allowedHost) {
       throw new Error("نشانی تصویر خارجی مجاز نیست؛ فقط فایل‌های ImageKit پشتیبانی می‌شوند.");
+    }
+    return fetchBytes(src);
+  }
     }
     return fetchBytes(src);
   }
