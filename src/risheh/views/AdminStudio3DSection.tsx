@@ -165,7 +165,7 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
           <div className="min-w-0">
             <h2 className="font-headline-sm font-bold text-primary">استودیوی هوشمند مدل سه‌بعدی</h2>
             <p className="mt-1 text-xs leading-6 text-on-surface-variant">
-              تصویر واقعی محصول را انتخاب کنید. برنامهٔ ویندوزی ریشه پس‌زمینه را حذف می‌کند و Stable Fast 3D از همان تصویر یک فایل GLB واقعی می‌سازد؛ مدل آماده پس از بازبینی شما منتشر می‌شود.
+              تصویر واقعی محصول را انتخاب کنید. Notebook خصوصی Google Colab مدل Stable Fast 3D را روی GPU تولید می‌کند و فایل GLB خصوصی را به ریشه برمی‌گرداند؛ مدل آماده پس از بازبینی شما منتشر می‌شود. Powered by Stability AI.
             </p>
           </div>
         </div>
@@ -184,7 +184,7 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
               <b className="text-xs text-on-error-container">تنظیمات لازم برای تولید کامل نیست</b>
               <ul className="mt-2 list-disc space-y-1 pr-4 text-[11px] leading-5 text-on-error-container">
                 {!setup.imageKitReady && <li>در Vercel متغیرهای IMAGEKIT_PUBLIC_KEY، IMAGEKIT_PRIVATE_KEY و IMAGEKIT_URL_ENDPOINT را برای Preview و Production مقداردهی کنید.</li>}
-                {!setup.agentTokenReady && <li>در Vercel متغیر IMAGE_STUDIO_AGENT_TOKEN را تنظیم کنید و همان مقدار را در برنامهٔ ویندوزی وارد کنید.</li>}
+                {!setup.agentTokenReady && <li>در Vercel متغیر IMAGE_STUDIO_AGENT_TOKEN را تنظیم کنید و همان مقدار را در Secret با نام RISHEH_AGENT_TOKEN در Colab ذخیره کنید.</li>}
               </ul>
             </div>
           </div>
@@ -257,7 +257,7 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
                 {busy ? "در حال ثبت درخواست…" : hasActiveJob ? "برای این محصول کاری در جریان است" : "تولید مدل سه‌بعدی از همین تصویر"}
               </button>
               <p className="mt-3 text-[10px] leading-5 text-outline">
-                با فشردن این دکمه، عکس برای برنامهٔ ویندوزی متصل به سایت در صف قرار می‌گیرد. تا زمانی که برنامهٔ ویندوزی روشن و متصل نباشد، تولید آغاز نمی‌شود.
+                با فشردن این دکمه، عکس برای Notebook خصوصی Colab در صف قرار می‌گیرد. سپس باید Notebook را باز کنید و سلول «پردازش یک درخواست» را اجرا کنید.
               </p>
             </div>
             <div className="rounded-2xl bg-surface-container-low p-3">
@@ -295,7 +295,7 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
                       {(model.status === "PENDING" || model.status === "PROCESSING") && (
                         <div className="mt-3">
                           <div className="mb-1 flex justify-between text-[10px] text-on-surface-variant">
-                            <span>{model.status === "PENDING" ? "در انتظار دریافت توسط برنامهٔ ویندوزی" : "پیشرفت پردازش"}</span>
+                            <span>{model.status === "PENDING" ? "در انتظار دریافت توسط Notebook خصوصی Colab" : "پیشرفت پردازش"}</span>
                             <span>{progress}٪</span>
                           </div>
                           <div className="h-2 overflow-hidden rounded-full bg-surface-container">
