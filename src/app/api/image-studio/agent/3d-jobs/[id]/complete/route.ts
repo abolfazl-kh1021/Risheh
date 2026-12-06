@@ -27,7 +27,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const incoming = body.metadata && typeof body.metadata === "object" ? body.metadata : {};
     const allowed = {
       provider: "stabilityai/stable-fast-3d",
-      providerUrl: "https://huggingface.co/spaces/stabilityai/stable-fast-3d",
+      providerUrl: "https://github.com/Stability-AI/stable-fast-3d",
       modelVersion: String(incoming.modelVersion || "Stable Fast 3D").slice(0, 80),
       modelFormat: "glb",
       inputBytes: Number(incoming.inputBytes || 0),
@@ -36,6 +36,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       textureSize: Number(incoming.textureSize || 1024),
       foregroundRatio: Number(incoming.foregroundRatio || 0.85),
       generationSeconds: Number(incoming.generationSeconds || 0),
+      executionMode: incoming.executionMode === "google-colab-local-gpu" ? "google-colab-local-gpu" : "windows-agent",
       verifiedAt: new Date().toISOString(),
     };
     const updated = await db.product3DModel.updateMany({
