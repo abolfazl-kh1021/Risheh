@@ -512,6 +512,15 @@ model Product3DModel {
   viewerHtml       String?   // generated self-contained 360° viewer page (HTML with embedded GLB)
   viewerHtmlAt     DateTime? // when viewerHtml was generated
 
+  // Real image-to-3D generation. modelUrl stores the private ImageKit GLB path.
+  modelFileId          String?
+  generationProgress   Int       @default(0)
+  generationError      String?
+  generationAttempts   Int       @default(0)
+  generationAgentId    String?
+  generationClaimedAt  DateTime?
+  generationProvider   String?
+
   adminNotes       String?
   rejectionReason  String?
 
@@ -523,6 +532,7 @@ model Product3DModel {
 
   @@index([productId])
   @@index([status])
+  @@index([generationAgentId, generationClaimedAt])
   @@map("product_3d_models")
 }
 
