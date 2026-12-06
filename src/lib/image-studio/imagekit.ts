@@ -106,7 +106,7 @@ export function assertPrivateImageKitGlb(
   const size = Number(details.size || 0);
   const fileType = String(details.fileType || "").toLowerCase();
   const isPrivateFile = details.isPrivateFile;
-  const folder = expectedFolder.replace(/\\/+$/, "");
+  const folder = expectedFolder.replace(/\/+$/, "");
 
   if (!fileId || !filePath.startsWith(folder + "/")) {
     throw new Error("فایل مدل در پوشهٔ خصوصی مورد انتظار ذخیره نشده است.");
