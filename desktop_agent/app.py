@@ -10,7 +10,8 @@ from urllib.parse import urlparse
 
 from desktop_agent import config_store
 from desktop_agent.api_client import AgentApiClient
-from desktop_agent.image_processor import process_product_image
+from desktop_agent.image_processor import process_product_image, prepare_3d_input_image
+from desktop_agent.image_to_3d import StableFast3DClient
 
 APP_TITLE = "استودیوی تصاویر ریشه"
 POLL_SECONDS = 5
@@ -36,6 +37,7 @@ class RishehImageStudioApp:
         self.agent_id = str(stored.get("agent_id") or "")
         self.api_url_var = tk.StringVar(value=str(stored.get("api_base_url") or ""))
         self.token_var = tk.StringVar(value=config_store.load_agent_token())
+        self.hf_token_var = tk.StringVar(value=config_store.load_hf_token())
         self.model_var = tk.StringVar(value="u2net")
         self.status_var = tk.StringVar(value="برنامه آماده اتصال است.")
         self.queue_var = tk.StringVar(value="صف: —")
@@ -62,7 +64,7 @@ class RishehImageStudioApp:
         ttk.Label(header, text=APP_TITLE, style="Title.TLabel").pack(anchor="e")
         ttk.Label(
             header,
-            text="پردازش خصوصی تصاویر محصولات روی CPU این رایانه؛ بدون GPU و بدون باز کردن پورت ورودی",
+            text="حذف پس‌زمینه روی CPU و تولید مدل سه‌بعدی با Stable Fast 3D؛ بدون GPU محلی یا اشتراک پولی",
         ).pack(anchor="e", pady=(5, 0))
 
         settings = ttk.LabelFrame(outer, text="اتصال امن به سایت ریشه", style="Section.TLabelframe", padding=12)
@@ -74,7 +76,9 @@ class RishehImageStudioApp:
         ttk.Label(settings, text="توکن برنامه محلی").grid(row=1, column=0, sticky="e", padx=6, pady=5)
         ttk.Entry(settings, textvariable=self.token_var, show="•", justify="left").grid(row=1, column=1, sticky="ew", padx=6, pady=5)
 
-        ttk.Label(settings, text="مدل پردازش").grid(row=2, column=0, sticky="e", padx=6, pady=5)
+        ttk.Label(settings, text="توکن رایگان Hugging Face (اختیاری)").grid(row=2, column=0, sticky="e", padx=6, pady=5)
+        ttk.Entry(settings, textvariable=self.hf_token_var, show="•", justify="left").grid(row=2, column=1, sticky="ew", padx=6, pady=5)
+        ttk.Label(settings, text="مدل حذف پس‌زمینه").grid(row=3, column=0, sticky="e", padx=6, pady=5)
         model_box = ttk.Combobox(
             settings,
             textvariable=self.model_var,
@@ -82,10 +86,10 @@ class RishehImageStudioApp:
             state="readonly",
             width=18,
         )
-        model_box.grid(row=2, column=1, sticky="w", padx=6, pady=5)
+        model_box.grid(row=3, column=1, sticky="w", padx=6, pady=5)
 
         settings_actions = ttk.Frame(settings)
-        settings_actions.grid(row=3, column=0, columnspan=2, sticky="e", pady=(8, 0))
+        settings_actions.grid(row=4, column=0, columnspan=2, sticky="e", pady=(8, 0))
         ttk.Button(settings_actions, text="ذخیره تنظیمات", command=self.save_settings).pack(side="right", padx=4)
         ttk.Button(settings_actions, text="آزمایش اتصال", command=self.test_connection).pack(side="right", padx=4)
 
@@ -114,7 +118,7 @@ class RishehImageStudioApp:
         self.log_box.pack(fill="both", expand=True)
         ttk.Label(
             outer,
-            text="نکته: در اولین اجرا، مدل انتخاب‌شده دانلود و در پوشه AppData ذخیره می‌شود. برای جلوگیری از دانلود دوباره، پوشه مدل را حذف نکنید.",
+            text="نکته: توکن Hugging Face اختیاری است و فقط در Windows Credential Manager ذخیره می‌شود. بدون توکن نیز Space عمومی قابل استفاده است، اما سهمیه و دسترسی صف محدودتر خواهد بود. مدل U2Net در اولین اجرا روی CPU دانلود می‌شود.",
             wraplength=850,
         ).pack(anchor="e", pady=(10, 0))
 
@@ -164,7 +168,8 @@ class RishehImageStudioApp:
             api = self._get_api()
             config_store.save_config(self.api_url_var.get().strip().rstrip("/"), self.agent_id)
             config_store.save_agent_token(self.token_var.get().strip())
-            self.log("تنظیمات ذخیره شد؛ توکن در Windows Credential Manager نگهداری می‌شود.")
+            config_store.save_hf_token(self.hf_token_var.get().strip())
+            self.log("تنظیمات ذخیره شد؛ توکن‌های عامل و Hugging Face در Windows Credential Manager نگهداری می‌شوند.")
             return True
         except Exception as exc:
             messagebox.showerror("تنظیمات", str(exc))
@@ -181,7 +186,7 @@ class RishehImageStudioApp:
             try:
                 result = api.health()
                 self.emit("status", "اتصال به ریشه برقرار است.")
-                self.emit("queue", f"صف: {result.get('queuedCount', 0)} تصویر")
+                self.emit("queue", f"صف تصاویر: {result.get('queuedCount', 0)} • صف سه‌بعدی: {result.get('queued3DCount', 0)}")
                 self.log("اتصال امن به API ریشه موفق بود.")
             except Exception as exc:
                 self.emit("status", "اتصال برقرار نشد.")
@@ -242,9 +247,13 @@ class RishehImageStudioApp:
                 self.stop_event.wait(1)
                 continue
             try:
+                job_3d = api.claim_next_3d()
+                if job_3d:
+                    self._process_3d_job(api, job_3d)
+                    continue
                 job = api.claim_next()
                 if not job:
-                    self.emit("status", "متصل؛ منتظر تصویر جدید در صف PostgreSQL…")
+                    self.emit("status", "متصل؛ منتظر کار تصویر یا مدل سه‌بعدی در صف PostgreSQL…")
                     self.stop_event.wait(POLL_SECONDS)
                     continue
                 self._process_job(api, job)
@@ -326,3 +335,66 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+    def _process_3d_job(self, api: AgentApiClient, job: dict) -> None:
+        model_id = str(job.get("modelId") or "")
+        if not model_id:
+            self.log("یک کار سه‌بعدی بدون شناسه دریافت شد و نادیده گرفته شد.")
+            return
+
+        self.emit("status", f"در حال ساخت مدل سه‌بعدی {model_id[:8]}…")
+        self.log(f"کار سه‌بعدی {model_id} دریافت شد؛ تلاش {job.get('attempt', 1)}.")
+        heartbeat_stop = threading.Event()
+
+        def heartbeat_loop() -> None:
+            while not heartbeat_stop.wait(HEARTBEAT_SECONDS):
+                try:
+                    api.heartbeat_3d(model_id)
+                except Exception as exc:
+                    self.log("تمدید مهلت کار سه‌بعدی ناموفق بود: " + str(exc))
+
+        heartbeat_thread = threading.Thread(target=heartbeat_loop, daemon=True)
+        heartbeat_thread.start()
+
+        def progress(value: int, stage: str) -> None:
+            self.emit("status", stage)
+            try:
+                api.update_3d_progress(model_id, value, stage)
+            except Exception as exc:
+                self.log("ثبت پیشرفت سه‌بعدی ناموفق بود: " + str(exc))
+
+        try:
+            source_url = str(job.get("sourceUrl") or "")
+            if not source_url:
+                raise RuntimeError("نشانی امن تصویر ورودی از سایت دریافت نشد.")
+            raw = api.download_source(source_url, maximum_bytes=15 * 1024 * 1024)
+            self.log(f"تصویر اصلی دریافت شد ({len(raw) // 1024} KB).")
+            progress(8, "در حال آماده‌سازی و حذف پس‌زمینه روی CPU…")
+            transparent = prepare_3d_input_image(raw, self.selected_model, self.log)
+            progress(15, "تصویر آماده شد؛ در حال اتصال به Stable Fast 3D…")
+            client = StableFast3DClient(
+                hf_token=self.hf_token_var.get().strip(),
+                progress=progress,
+            )
+            glb, generation_meta = client.generate_glb(transparent, filename=f"risheh-{model_id[:12]}.png")
+            progress(94, "مدل سه‌بعدی تولید شد؛ در حال ذخیرهٔ فایل خصوصی در ImageKit…")
+            auth = api.get_3d_upload_auth(model_id)
+            file_id = api.upload_glb(auth, glb)
+            api.complete_3d(model_id, file_id, generation_meta)
+            self.log(
+                f"مدل {model_id} ذخیره شد؛ GLB برابر {len(glb) // 1024} KB، "
+                f"زمان تولید {generation_meta.get('generationSeconds', '—')} ثانیه."
+            )
+            self.emit("status", "مدل سه‌بعدی آمادهٔ بازبینی مدیر است.")
+        except Exception as exc:
+            message = str(exc)
+            self.log(f"تولید مدل سه‌بعدی {model_id} ناموفق بود: {message}")
+            try:
+                api.fail_3d(model_id, message)
+                self.log("خطا در سایت ثبت شد؛ مدیر می‌تواند پس از رفع مشکل تلاش مجدد کند.")
+            except Exception as report_error:
+                self.log("ثبت خطای مدل در سایت هم ناموفق بود: " + str(report_error))
+        finally:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=2)
