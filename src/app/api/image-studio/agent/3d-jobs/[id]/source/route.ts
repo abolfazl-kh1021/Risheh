@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { authenticateImageStudioAgent } from "@/lib/image-studio/agent-auth";
-import { loadProductImage } from "@/lib/3d/imageSource";
+import { detectProductImageMime, loadProductImage } from "@/lib/3d/imageSource";
 
 export const runtime = "nodejs";
 
@@ -18,10 +18,17 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   }
   try {
     const bytes = await loadProductImage(model.previewUrl, req.nextUrl.origin);
+    const contentType = detectProductImageMime(bytes);
+    if (!contentType) {
+      return NextResponse.json({
+        ok: false,
+        error: "منبع انتخاب‌شده به‌جای JPEG، PNG یا WebP تصویر معتبری برنگرداند. مسیر تصویر محصول و VERCEL_AUTOMATION_BYPASS در Preview را بررسی کنید.",
+      }, { status: 422 });
+    }
     return new Response(new Uint8Array(bytes), {
       status: 200,
       headers: {
-        "Content-Type": "application/octet-stream",
+        "Content-Type": contentType,
         "Content-Length": String(bytes.length),
         "Cache-Control": "no-store",
         "Content-Disposition": 'attachment; filename="risheh-product-source"',
