@@ -58,7 +58,7 @@
 
 ## 🖥️ گالری جدید نسخه دسکتاپ
 
-این تصاویر از محیط واقعی نسخه جدید ریشه تهیه شده‌اند. برای دیدن هر تصویر در اندازه کامل، روی آن کلیک کنید.
+این تصاویر از محیط واقعی نسخه جدید ریشه تهیه شده‌اند. برای مشاهده هر تصویر در اندازه کامل، روی آن کلیک کنید.
 
 <table>
 <tr>
@@ -67,11 +67,15 @@
 </tr>
 <tr>
 <td width="50%" align="center"><a href="docs/screenshots/showcase/category-pottery.webp"><img src="docs/screenshots/showcase/category-pottery.webp" alt="دسته‌بندی سفال و سرامیک" width="100%" /></a><strong>دسته‌بندی سفال و سرامیک</strong></td>
-<td width="50%" align="center"><a href="docs/screenshots/showcase/authenticity-verify.webp"><img src="docs/screenshots/showcase/authenticity-verify.webp" alt="استعلام شناسنامه اصالت" width="100%" /></a><strong>استعلام شناسنامه اصالت</strong></td>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/product-detail.webp"><img src="docs/screenshots/showcase/product-detail.webp" alt="جزئیات محصول و معرفی اثر" width="100%" /></a><strong>جزئیات محصول و معرفی اثر</strong></td>
 </tr>
 <tr>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/authenticity-verify.webp"><img src="docs/screenshots/showcase/authenticity-verify.webp" alt="استعلام شناسنامه اصالت" width="100%" /></a><strong>استعلام شناسنامه اصالت</strong></td>
 <td width="50%" align="center"><a href="docs/screenshots/showcase/customer-discounts.webp"><img src="docs/screenshots/showcase/customer-discounts.webp" alt="تخفیف‌ها از نگاه مشتری" width="100%" /></a><strong>تخفیف‌ها از نگاه مشتری</strong></td>
+</tr>
+<tr>
 <td width="50%" align="center"><a href="docs/screenshots/showcase/admin-3d-studio.webp"><img src="docs/screenshots/showcase/admin-3d-studio.webp" alt="استودیوی سه‌بعدی مدیر" width="100%" /></a><strong>استودیوی سه‌بعدی مدیر</strong></td>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/admin-image-studio.webp"><img src="docs/screenshots/showcase/admin-image-studio.webp" alt="استودیوی تصویر مدیر" width="100%" /></a><strong>استودیوی تصویر مدیر</strong></td>
 </tr>
 <tr>
 <td width="50%" align="center"><a href="docs/screenshots/showcase/admin-overview.webp"><img src="docs/screenshots/showcase/admin-overview.webp" alt="پیشخوان مدیریت" width="100%" /></a><strong>پیشخوان مدیریت</strong></td>
@@ -79,13 +83,20 @@
 </tr>
 </table>
 
-## 📱 نمای نسخه موبایل
+## 📱 گالری نسخه موبایل
 
-نمای ترکیبی زیر از اسکرین‌شات‌های واقعی نسخه موبایل ریشه تهیه شده است.
+چهار نمای جداگانه از صفحات واقعی نسخه موبایل ریشه؛ از صفحه اصلی تا مشاهده جزئیات محصول.
 
-<p align="center">
-<a href="docs/screenshots/mobile-showcase.webp"><img src="docs/screenshots/mobile-showcase.webp" alt="نمای موبایل سایت ریشه" width="78%" /></a>
-</p>
+<table>
+<tr>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/mobile-home.webp"><img src="docs/screenshots/showcase/mobile-home.webp" alt="صفحه اصلی در موبایل" width="72%" /></a><strong>صفحه اصلی در موبایل</strong></td>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/mobile-categories.webp"><img src="docs/screenshots/showcase/mobile-categories.webp" alt="دسته‌بندی‌ها در موبایل" width="72%" /></a><strong>دسته‌بندی‌ها در موبایل</strong></td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/mobile-products.webp"><img src="docs/screenshots/showcase/mobile-products.webp" alt="فهرست محصولات در موبایل" width="72%" /></a><strong>فهرست محصولات در موبایل</strong></td>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/mobile-product.webp"><img src="docs/screenshots/showcase/mobile-product.webp" alt="صفحه جزئیات محصول در موبایل" width="72%" /></a><strong>صفحه جزئیات محصول در موبایل</strong></td>
+</tr>
+</table>
 
 ## امکانات و بخش‌های سامانه
 
