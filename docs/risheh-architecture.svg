@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="970" viewBox="0 0 1440 970" role="img" aria-labelledby="title desc">
+<title id="title">Risheh system architecture</title>
+<desc id="desc">A layered view of the Risheh marketplace: user experiences, Next.js application services, data and media storage, and image plus 3D processing services.</desc>
+<defs>
+  <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#092B27"/><stop offset=".55" stop-color="#0E3B36"/><stop offset="1" stop-color="#002624"/>
+  </linearGradient>
+  <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+    <stop offset="0" stop-color="#D89E3D"/><stop offset="1" stop-color="#F2D18C"/>
+  </linearGradient>
+  <linearGradient id="mint" x1="0" y1="0" x2="1" y2="1">
+    <stop offset="0" stop-color="#E9F4EE"/><stop offset="1" stop-color="#D7E9E1"/>
+  </linearGradient>
+  <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+    <feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#001714" flood-opacity=".28"/>
+  </filter>
+  <marker id="arrow" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto">
+    <path d="M0 0 L9 4.5 L0 9Z" fill="#E7B863"/>
+  </marker>
+  <style>
+    .h1{font:700 34px Arial,sans-serif;fill:#FFF8F0;letter-spacing:1px}
+    .sub{font:400 16px Arial,sans-serif;fill:#C6D8D0}
+    .layer{font:700 17px Arial,sans-serif;fill:#E7B863;letter-spacing:2px}
+    .card{fill:#FFFDF9;stroke:#E7B863;stroke-width:1.5}
+    .cardTitle{font:700 20px Arial,sans-serif;fill:#0E3B36}
+    .cardSub{font:400 14px Arial,sans-serif;fill:#6B6258}
+    .small{font:600 13px Arial,sans-serif;fill:#0E3B36}
+    .darkTitle{font:700 18px Arial,sans-serif;fill:#FFF8F0}
+    .darkSub{font:400 13px Arial,sans-serif;fill:#BBD2C9}
+    .wire{fill:none;stroke:#E7B863;stroke-width:3;stroke-linecap:round;stroke-dasharray:9 11;marker-end:url(#arrow);animation:flow 12s linear infinite}
+    .wire2{fill:none;stroke:#78B5A2;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:5 9;marker-end:url(#arrow);animation:flow 16s linear infinite}
+    .node{fill:#123F39;stroke:#4B8C79;stroke-width:1.4}
+    .pill{fill:#D89E3D}
+    .pillText{font:700 11px Arial,sans-serif;fill:#092B27;letter-spacing:1px}
+    .glow{fill:none;stroke:#D89E3D;stroke-opacity:.16;stroke-width:22}
+    @keyframes flow{to{stroke-dashoffset:-200}}
+    @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+    .floating{animation:float 7s ease-in-out infinite}
+    .delay{animation-delay:-3.5s}
+    @media(prefers-reduced-motion:reduce){.wire,.wire2,.floating{animation:none}}
+  </style>
+</defs>
+
+<rect width="1440" height="970" rx="28" fill="url(#bg)"/>
+<circle cx="1260" cy="100" r="190" fill="#D89E3D" opacity=".045"/>
+<circle cx="120" cy="850" r="250" fill="#70A998" opacity=".06"/>
+<path d="M70 150 H1370" stroke="#D89E3D" stroke-opacity=".35"/>
+<path d="M70 150 H420" stroke="url(#gold)" stroke-width="3"/>
+<text x="90" y="85" class="h1">RISHEH · SYSTEM ARCHITECTURE</text>
+<text x="92" y="118" class="sub">A connected marketplace for Iranian art, authenticity and 3D product experiences</text>
+<rect x="1190" y="64" width="158" height="36" rx="18" class="pill"/>
+<text x="1269" y="87" text-anchor="middle" class="pillText">OVERVIEW</text>
+
+<!-- EXPERIENCE -->
+<text x="90" y="193" class="layer">01 / EXPERIENCE</text>
+<rect x="82" y="214" width="1276" height="142" rx="20" fill="#FFFFFF" opacity=".045" stroke="#78A99A" stroke-opacity=".35"/>
+<g filter="url(#shadow)">
+  <g class="floating">
+    <rect x="112" y="236" width="365" height="94" rx="15" class="card"/>
+    <circle cx="151" cy="282" r="21" fill="#DDEBE4"/>
+    <path d="M140 282h22M151 271v22" stroke="#0E3B36" stroke-width="3" stroke-linecap="round"/>
+    <text x="188" y="275" class="cardTitle">Customer storefront</text>
+    <text x="188" y="300" class="cardSub">Discover · verify · purchase</text>
+  </g>
+  <g class="floating delay">
+    <rect x="538" y="236" width="365" height="94" rx="15" class="card"/>
+    <circle cx="577" cy="282" r="21" fill="#F4E8CE"/>
+    <path d="M565 287l12-16 12 16M570 287h14" stroke="#8B6126" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+    <text x="614" y="275" class="cardTitle">Artisan workspace</text>
+    <text x="614" y="300" class="cardSub">Manage works · orders · finance</text>
+  </g>
+  <g class="floating">
+    <rect x="964" y="236" width="365" height="94" rx="15" class="card"/>
+    <circle cx="1003" cy="282" r="21" fill="#E7E5F1"/>
+    <rect x="991" y="270" width="24" height="23" rx="4" fill="none" stroke="#545078" stroke-width="2.5"/>
+    <path d="M996 277h14M996 283h9" stroke="#545078" stroke-width="2"/>
+    <text x="1040" y="275" class="cardTitle">Admin control center</text>
+    <text x="1040" y="300" class="cardSub">Moderate · operate · analyze</text>
+  </g>
+</g>
+
+<!-- APP LAYER -->
+<path d="M720 356 V407" class="wire"/>
+<text x="90" y="430" class="layer">02 / APPLICATION &amp; BUSINESS LOGIC</text>
+<rect x="82" y="450" width="1276" height="142" rx="20" class="node"/>
+<text x="122" y="493" class="darkTitle">Next.js 16 + React 19</text>
+<text x="122" y="520" class="darkSub">App Router · RTL interface · route handlers</text>
+<rect x="122" y="541" width="170" height="30" rx="15" fill="#D89E3D" opacity=".96"/>
+<text x="207" y="561" text-anchor="middle" class="pillText">TYPESCRIPT</text>
+<rect x="312" y="541" width="166" height="30" rx="15" fill="#D7E9E1"/>
+<text x="395" y="561" text-anchor="middle" class="small">TAILWIND CSS</text>
+<path d="M555 470V572" stroke="#75A895" stroke-opacity=".55"/>
+<text x="604" y="493" class="darkTitle">Server Actions + Zod</text>
+<text x="604" y="520" class="darkSub">Validation · role checks · ownership rules</text>
+<rect x="604" y="541" width="258" height="30" rx="15" fill="#D7E9E1"/>
+<text x="733" y="561" text-anchor="middle" class="small">SERVER-SIDE OPERATIONS</text>
+<path d="M925 470V572" stroke="#75A895" stroke-opacity=".55"/>
+<text x="970" y="493" class="darkTitle">Domain modules</text>
+<text x="970" y="520" class="darkSub">Storefront · authenticity · discounts · 3D studio</text>
+<rect x="970" y="541" width="224" height="30" rx="15" fill="#D89E3D"/>
+<text x="1082" y="561" text-anchor="middle" class="pillText">ROLE-AWARE ACCESS</text>
+
+<!-- DATA LAYER -->
+<path d="M720 592 V641" class="wire"/>
+<text x="90" y="664" class="layer">03 / DATA &amp; MEDIA</text>
+<g filter="url(#shadow)">
+  <rect x="112" y="685" width="555" height="114" rx="17" class="card"/>
+  <rect x="142" y="713" width="48" height="48" rx="11" fill="#DDEBE4"/>
+  <ellipse cx="166" cy="727" rx="14" ry="6" fill="none" stroke="#0E3B36" stroke-width="2.5"/>
+  <path d="M152 727v18c0 8 28 8 28 0v-18M152 736c0 8 28 8 28 0" fill="none" stroke="#0E3B36" stroke-width="2"/>
+  <text x="213" y="729" class="cardTitle">PostgreSQL / Neon + Prisma</text>
+  <text x="213" y="756" class="cardSub">Accounts · artworks · orders · campaigns · job queue</text>
+  <rect x="705" y="685" width="623" height="114" rx="17" class="card"/>
+  <rect x="735" y="713" width="48" height="48" rx="11" fill="#F4E8CE"/>
+  <path d="M748 746l9-11 8 7 7-10" fill="none" stroke="#8B6126" stroke-width="2.8" stroke-linecap="round"/>
+  <text x="805" y="729" class="cardTitle">ImageKit · media storage</text>
+  <text x="805" y="756" class="cardSub">Product photography · optimized delivery · private GLB assets</text>
+</g>
+
+<!-- PROCESSING -->
+<path d="M386 799 V834" class="wire2"/>
+<path d="M1016 799 V834" class="wire2"/>
+<text x="90" y="857" class="layer">04 / IMAGE &amp; 3D PIPELINES</text>
+<g>
+  <rect x="112" y="878" width="350" height="70" rx="14" class="node"/>
+  <text x="137" y="907" class="darkTitle">Python · U2Net</text>
+  <text x="137" y="929" class="darkSub">Desktop image-processing agent</text>
+  <rect x="545" y="878" width="350" height="70" rx="14" class="node"/>
+  <text x="570" y="907" class="darkTitle">Google Colab · Stable Fast 3D</text>
+  <text x="570" y="929" class="darkSub">GPU inference · image to GLB</text>
+  <rect x="978" y="878" width="350" height="70" rx="14" class="node"/>
+  <text x="1003" y="907" class="darkTitle">GLB · model-viewer</text>
+  <text x="1003" y="929" class="darkSub">Review · publish · 3D product view</text>
+</g>
+</svg>
