@@ -56,69 +56,35 @@
 | **استادکار** | مدیریت کارگاه و نگارخانه، ثبت آثار، مشاهده سفارش‌ها، امور مالی، درخواست تسویه و ارسال اثر برای کارشناسی |
 | **مدیر سامانه** | مدیریت کاربران و استادکاران، تأیید آثار، آزمایشگاه اصالت، مدیریت تخفیف‌ها، استودیوی تصویر و سه‌بعدی، تراکنش‌ها و گزارش رخدادها |
 
-## گالری محیط سایت
+## 🖥️ گالری جدید نسخه دسکتاپ
 
-تصاویر زیر از صفحات واقعی موجود در مخزن پروژه انتخاب شده‌اند. برای مشاهده هر تصویر در اندازه کامل، روی آن کلیک کنید.
+این تصاویر از محیط واقعی نسخه جدید ریشه تهیه شده‌اند. برای دیدن هر تصویر در اندازه کامل، روی آن کلیک کنید.
 
 <table>
-  <tr>
-    <td width="50%" align="center">
-      <a href="docs/screenshots/01-home.jpg">
-        <img src="docs/screenshots/01-home.jpg" alt="صفحه اصلی فروشگاه ریشه" width="100%" />
-      </a>
-      <strong>صفحه اصلی و ویترین آثار</strong><br />
-      <sub>معرفی هنرها، دسته‌بندی‌ها و آثار منتخب</sub>
-    </td>
-    <td width="50%" align="center">
-      <a href="docs/screenshots/02-product.jpg">
-        <img src="docs/screenshots/02-product.jpg" alt="صفحه جزئیات محصول در ریشه" width="100%" />
-      </a>
-      <strong>جزئیات یک اثر هنری</strong><br />
-      <sub>گالری تصاویر، مشخصات، روایت و اطلاعات اصالت</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <a href="docs/screenshots/03-discounts-customer.png">
-        <img src="docs/screenshots/03-discounts-customer.png" alt="صفحه تخفیف‌های مشتری" width="100%" />
-      </a>
-      <strong>تخفیف‌ها از نگاه مشتری</strong><br />
-      <sub>مشاهده، دریافت و بررسی اعتبار کدهای تخفیف</sub>
-    </td>
-    <td width="50%" align="center">
-      <a href="docs/screenshots/04-admin-discounts.png">
-        <img src="docs/screenshots/04-admin-discounts.png" alt="پنل مدیریت کمپین‌های تخفیف" width="100%" />
-      </a>
-      <strong>مدیریت کمپین‌های تخفیف</strong><br />
-      <sub>ساخت کمپین مناسبتی و مدیریت کدهای هدیه</sub>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <a href="docs/screenshots/05-admin-overview.png">
-        <img src="docs/screenshots/05-admin-overview.png" alt="داشبورد مدیریت ریشه" width="100%" />
-      </a>
-      <strong>داشبورد مدیریت</strong><br />
-      <sub>نمای کلی سامانه، درخواست‌ها و گزارش رخدادها</sub>
-    </td>
-    <td width="50%" align="center">
-      <a href="docs/screenshots/06-artisan-dashboard.png">
-        <img src="docs/screenshots/06-artisan-dashboard.png" alt="داشبورد استادکار ریشه" width="100%" />
-      </a>
-      <strong>پنل استادکار</strong><br />
-      <sub>کارگاه، نگارخانه، سفارش‌ها و امور مالی</sub>
-    </td>
-  </tr>
+<tr>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/home-hero.webp"><img src="docs/screenshots/showcase/home-hero.webp" alt="صفحه اصلی و نمای آغازین" width="100%" /></a><strong>صفحه اصلی و نمای آغازین</strong></td>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/home-featured.webp"><img src="docs/screenshots/showcase/home-featured.webp" alt="ویترین و آثار منتخب" width="100%" /></a><strong>ویترین و آثار منتخب</strong></td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/category-pottery.webp"><img src="docs/screenshots/showcase/category-pottery.webp" alt="دسته‌بندی سفال و سرامیک" width="100%" /></a><strong>دسته‌بندی سفال و سرامیک</strong></td>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/authenticity-verify.webp"><img src="docs/screenshots/showcase/authenticity-verify.webp" alt="استعلام شناسنامه اصالت" width="100%" /></a><strong>استعلام شناسنامه اصالت</strong></td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/customer-discounts.webp"><img src="docs/screenshots/showcase/customer-discounts.webp" alt="تخفیف‌ها از نگاه مشتری" width="100%" /></a><strong>تخفیف‌ها از نگاه مشتری</strong></td>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/admin-3d-studio.webp"><img src="docs/screenshots/showcase/admin-3d-studio.webp" alt="استودیوی سه‌بعدی مدیر" width="100%" /></a><strong>استودیوی سه‌بعدی مدیر</strong></td>
+</tr>
+<tr>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/admin-overview.webp"><img src="docs/screenshots/showcase/admin-overview.webp" alt="پیشخوان مدیریت" width="100%" /></a><strong>پیشخوان مدیریت</strong></td>
+<td width="50%" align="center"><a href="docs/screenshots/showcase/artisan-workshop.webp"><img src="docs/screenshots/showcase/artisan-workshop.webp" alt="کارگاه و پنل استادکار" width="100%" /></a><strong>کارگاه و پنل استادکار</strong></td>
+</tr>
 </table>
 
-## 📱 گالری نسخه موبایل
+## 📱 نمای نسخه موبایل
 
-در کنار تصاویر دسکتاپ، این تصویر از دو اسکرین‌شات واقعی رابط موبایل ریشه تهیه شده است؛ نمای صفحه اصلی و نمای مرور محصول/دسته‌بندی. تصویر را باز کنید تا جزئیات در اندازه کامل دیده شود.
+نمای ترکیبی زیر از اسکرین‌شات‌های واقعی نسخه موبایل ریشه تهیه شده است.
 
 <p align="center">
-  <a href="docs/screenshots/mobile-showcase.webp">
-    <img src="docs/screenshots/mobile-showcase.webp" alt="دو نمای واقعی از نسخه موبایل ریشه؛ صفحه اصلی و صفحه مرور محصول" width="82%" />
-  </a>
+<a href="docs/screenshots/mobile-showcase.webp"><img src="docs/screenshots/mobile-showcase.webp" alt="نمای موبایل سایت ریشه" width="78%" /></a>
 </p>
 
 ## امکانات و بخش‌های سامانه
