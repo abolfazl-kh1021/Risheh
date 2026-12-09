@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="430" viewBox="0 0 1280 430" role="img" aria-labelledby="title desc">
+  <title id="title">Risheh — Persian Art and Heritage</title>
+  <desc id="desc">An animated deep teal and antique gold banner inspired by Persian arches and ornamental geometry.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#092B27"/>
+      <stop offset="0.55" stop-color="#0E3B36"/>
+      <stop offset="1" stop-color="#002624"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop offset="0" stop-color="#D89E3D" stop-opacity=".25"/>
+      <stop offset="1" stop-color="#D89E3D" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#A96D20"/>
+      <stop offset=".48" stop-color="#FFE2A3"/>
+      <stop offset="1" stop-color="#D89E3D"/>
+    </linearGradient>
+    <pattern id="lattice" width="74" height="74" patternUnits="userSpaceOnUse">
+      <path d="M37 3 71 37 37 71 3 37Z M37 18 56 37 37 56 18 37Z" fill="none" stroke="#E7B863" stroke-width="1" opacity=".14"/>
+      <circle cx="37" cy="37" r="2" fill="#E7B863" opacity=".2"/>
+    </pattern>
+    <filter id="softGlow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+  </defs>
+
+  <style>
+    .orbit { transform-box: fill-box; transform-origin: center; animation: turn 34s linear infinite; }
+    .float { animation: float 5.5s ease-in-out infinite; }
+    .float-delayed { animation: float 6.5s ease-in-out -2.2s infinite; }
+    .pulse { animation: pulse 3.8s ease-in-out infinite; }
+    .shine { animation: shine 5.5s ease-in-out infinite; }
+    .spark { transform-box: fill-box; transform-origin: center; animation: sparkle 2.8s ease-in-out infinite; }
+    @keyframes turn { to { transform: rotate(360deg); } }
+    @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-13px); } }
+    @keyframes pulse { 0%,100% { opacity: .38; } 50% { opacity: .9; } }
+    @keyframes shine { 0%,15% { transform: translateX(-420px); opacity: 0; } 35% { opacity: .7; } 70%,100% { transform: translateX(420px); opacity: 0; } }
+    @keyframes sparkle { 0%,100% { transform: scale(.7) rotate(0deg); opacity: .35; } 50% { transform: scale(1.25) rotate(45deg); opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation: none !important; } }
+  </style>
+
+  <rect width="1280" height="430" rx="28" fill="url(#bg)"/>
+  <rect width="1280" height="430" rx="28" fill="url(#lattice)" opacity=".55"/>
+  <circle cx="640" cy="190" r="390" fill="url(#halo)"/>
+  <circle cx="1050" cy="125" r="190" fill="url(#halo)" opacity=".8"/>
+  <circle cx="210" cy="340" r="180" fill="url(#halo)" opacity=".45"/>
+
+  <g fill="none" stroke="#E7B863" opacity=".28">
+    <path d="M28 430V200C28 82 114 28 210 28s182 54 182 172v230" stroke-width="2"/>
+    <path d="M55 430V208C55 107 123 67 210 67s155 40 155 141v222" stroke-width="1.5"/>
+    <path d="M124 430V218C124 158 157 128 210 128s86 30 86 90v212" stroke-width="1"/>
+    <path d="M1252 430V200c0-118-86-172-182-172s-182 54-182 172v230" stroke-width="2"/>
+    <path d="M1225 430V208c0-101-68-141-155-141s-155 40-155 141v222" stroke-width="1.5"/>
+    <path d="M1156 430V218c0-60-33-90-86-90s-86 30-86 90v212" stroke-width="1"/>
+  </g>
+
+  <g class="orbit" fill="none" stroke="url(#gold)" stroke-width="2" opacity=".8">
+    <circle cx="1050" cy="208" r="112" stroke-dasharray="4 12"/>
+    <circle cx="1050" cy="208" r="86" opacity=".7"/>
+    <path d="M1050 85 1173 208 1050 331 927 208Z"/>
+    <path d="M1050 123 1135 208 1050 293 965 208Z" opacity=".7"/>
+    <path d="M1050 86v244M928 208h244" opacity=".55"/>
+  </g>
+  <g class="float">
+    <path d="M1050 155 1103 208 1050 261 997 208Z" fill="#D89E3D" fill-opacity=".09" stroke="#E7B863" stroke-width="2"/>
+    <path d="M1050 177 1081 208 1050 239 1019 208Z" fill="none" stroke="#FFE2A3" stroke-width="1.5"/>
+    <circle cx="1050" cy="208" r="8" fill="#D89E3D"/>
+    <circle cx="1050" cy="208" r="18" fill="#D89E3D" opacity=".26" filter="url(#softGlow)"/>
+  </g>
+
+  <g class="float-delayed" fill="#E7B863">
+    <path class="spark" d="M827 98 834 115 851 122 834 129 827 146 820 129 803 122 820 115Z"/>
+    <path class="spark" d="M452 278 457 290 469 295 457 300 452 312 447 300 435 295 447 290Z" opacity=".7"/>
+    <circle cx="912" cy="330" r="4" class="pulse"/>
+    <circle cx="366" cy="120" r="3" class="pulse"/>
+    <circle cx="760" cy="86" r="3" class="pulse"/>
+  </g>
+
+  <g text-anchor="middle">
+    <text x="640" y="156" fill="#FFF8F0" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="9">THE ART OF HERITAGE</text>
+    <text x="640" y="242" fill="url(#gold)" font-family="Georgia, 'Times New Roman', serif" font-size="82" font-weight="700" letter-spacing="8">RISHEH</text>
+    <text x="640" y="286" fill="#FDF6ED" font-family="Arial, Helvetica, sans-serif" font-size="18" letter-spacing="4">PERSIAN ART  ·  CRAFT  ·  AUTHENTIC STORIES</text>
+    <path d="M420 324H860" stroke="#D89E3D" stroke-width="1.5" opacity=".55"/>
+    <path class="shine" d="M420 324H860" stroke="#FFE2A3" stroke-width="4" stroke-linecap="round" opacity=".8"/>
+    <text x="640" y="365" fill="#E7B863" font-family="Arial, Helvetica, sans-serif" font-size="14" letter-spacing="3">A DIGITAL HOME FOR TIMELESS IRANIAN CRAFT</text>
+  </g>
+
+  <g fill="#D89E3D" opacity=".8">
+    <path d="M640 48 647 62 662 69 647 76 640 90 633 76 618 69 633 62Z"/>
+    <path d="M640 385 645 395 655 400 645 405 640 415 635 405 625 400 635 395Z" opacity=".7"/>
+  </g>
+</svg>
