@@ -32,6 +32,8 @@ Notebook در مسیر \`colab/Risheh_Private_Stable_Fast_3D.ipynb\` قرار د
 | \`VERCEL_AUTOMATION_BYPASS\` | فقط برای Preview محافظت‌شده؛ secret ساخته‌شده در Vercel Deployment Protection |
 | \`HF_TOKEN\` | توکن Read حساب Hugging Face با دسترسی مدل Stable Fast 3D |
 
+**نکته مهم برای Preview محافظت‌شده:** همان مقدار `VERCEL_AUTOMATION_BYPASS` را علاوه بر Colab Secrets، در Vercel → Project → Settings → Environment Variables نیز با همین نام و Target فقط `Preview` ذخیره کنید. این متغیر به تابع سرور ریشه اجازه می‌دهد هنگام نیاز، فایل‌های ایستای `/assets/img/` یا `/uploads/` را از همان Deployment دریافت کند. پس از افزودن یا تغییر متغیر Vercel، Preview را Redeploy کنید. مقدار `RISHEH_AGENT_TOKEN` در Colab همچنان باید با `IMAGE_STUDIO_AGENT_TOKEN` در Vercel برابر باشد.
+
 توکن‌ها را در سلول‌ها یا فایل Notebook ننویسید. فایل نمونه Notebook در GitHub کد اجرایی دارد و هیچ Secret در آن قرار ندارد؛ با این حال اگر مخزن عمومی باشد، کد آن قابل مشاهده است. برای داشتن نسخهٔ کاری خصوصی، پس از باز کردن در Colab از `File → Save a copy in Drive` کپی شخصی بسازید و دسترسی Drive را روی `Restricted` نگه دارید. اگر بعداً از Production استفاده می‌کنید، \`RISHEH_BASE_URL\` را به دامنه Production تغییر دهید و Secret مربوط به bypass را حذف کنید؛ توکن Production نباید به توکن Preview وابسته باشد.
 
 ### 3) تنظیم Vercel و ImageKit
