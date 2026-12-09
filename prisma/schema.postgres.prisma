@@ -266,6 +266,7 @@ model Order {
   shipping     Int      @default(0)
   total        Int      // server-computed
   status       String   @default("PENDING_PAYMENT") // PENDING_PAYMENT | PAID | PREPARING | SHIPPED | DELIVERED | CANCELLED | PAYMENT_FAILED
+  deliveredAt  DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -274,6 +275,7 @@ model Order {
   tracking     TrackingEvent[]
   discountCode DiscountCode? @relation(fields: [discountCodeId], references: [id], onDelete: SetNull)
   certificates OwnershipCertificate[]
+  dispute       DeliveryDispute?
 
   @@index([buyerId])
   @@map("orders")
@@ -334,6 +336,28 @@ model OwnershipCertificate {
   @@unique([orderId, artworkId])
   @@index([artworkId])
   @@map("ownership_certificates")
+}
+
+model DeliveryDispute {
+  id            String   @id @default(cuid())
+  orderId       String   @unique
+  order         Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  buyerId       String
+  buyerName     String
+  buyerPhone    String
+  issueType     String
+  description   String
+  imageFilePath String
+  status        String   @default("OPEN") // OPEN | CONTACTING | RESOLVED
+  adminNote     String?
+  contactedAt   DateTime?
+  resolvedAt    DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, createdAt])
+  @@index([buyerId])
+  @@map("delivery_disputes")
 }
 
 model TrackingEvent {
@@ -470,10 +494,12 @@ model Product3DModel {
   productId        String
   product          Artwork   @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  modelUrl         String?   // storage key of the GLB (served via /api/3d-models/[id]/file)
-  previewUrl       String?   // optional poster image
+  modelUrl         String?   // legacy GLB storage key; template records leave it null
+  previewUrl       String?   // selected product image
+  templateId       String?   // reusable online template identifier
+  imageIndex       Int       @default(0)
 
-  generationMethod String    @default("PROCEDURAL") // PROCEDURAL | IMPORTED
+  generationMethod String    @default("TEMPLATE") // TEMPLATE for online reusable geometry; PROCEDURAL/IMPORTED are legacy
   productType      String    @default("FRAMED_ARTWORK") // FRAMED_ARTWORK | FLAT_ARTWORK | DECORATIVE_PLATE | TEXTILE | POTTERY | IMPORTED
 
   status           String    @default("PENDING") // PENDING | PROCESSING | READY_FOR_REVIEW | APPROVED | PUBLISHED | REJECTED | FAILED
@@ -481,8 +507,20 @@ model Product3DModel {
   width            Float?
   height           Float?
   depth            Float?
-  params           String?   // JSON generator parameters used by the Python package
-  metadata         String?   // JSON validation report (meshes, vertices, bounds…)
+  params           String?   // JSON image placement and template configuration
+  metadata         String?   // JSON template version and audit metadata
+  viewerHtml       String?   // generated self-contained 360° viewer page (HTML with embedded GLB)
+  viewerHtmlAt     DateTime? // when viewerHtml was generated
+
+  // Real image-to-3D generation. modelUrl stores the private ImageKit GLB path.
+  modelFileId          String?
+  generationProgress   Int       @default(0)
+  generationError      String?
+  generationAttempts   Int       @default(0)
+  generationAgentId    String?
+  generationClaimedAt  DateTime?
+  generationProvider   String?
+  generationStage      String?
 
   adminNotes       String?
   rejectionReason  String?
@@ -495,6 +533,7 @@ model Product3DModel {
 
   @@index([productId])
   @@index([status])
+  @@index([generationAgentId, generationClaimedAt])
   @@map("product_3d_models")
 }
 

@@ -227,3 +227,43 @@ export async function markMessageHandledAction(messageId: string): Promise<Actio
   revalidatePath("/");
   return { ok: true, message: "پیام به‌عنوان بررسی‌شده علامت خورد." };
 }
+
+const deliveryDisputeDecisionSchema = z.object({
+  disputeId: z.string().min(1),
+  status: z.enum(["CONTACTING", "RESOLVED"]),
+  adminNote: z.string().max(800).optional().or(z.literal("")),
+});
+
+export async function updateDeliveryDisputeAction(
+  input: z.input<typeof deliveryDisputeDecisionSchema>
+): Promise<ActionResult> {
+  const admin = await requireAdmin();
+  if (!admin) return { ok: false, error: "این عملیات نیازمند دسترسی مدیریت است." };
+  const parsed = deliveryDisputeDecisionSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: "اطلاعات تغییر وضعیت اعتراض معتبر نیست." };
+  const dispute = await db.deliveryDispute.findUnique({
+    where: { id: parsed.data.disputeId },
+    include: { order: { select: { orderNumber: true } } },
+  });
+  if (!dispute) return { ok: false, error: "پرونده اعتراض مشتری پیدا نشد." };
+  if (dispute.status === "RESOLVED") return { ok: false, error: "این پرونده قبلاً حل‌شده ثبت شده است." };
+
+  const now = new Date();
+  await db.deliveryDispute.update({
+    where: { id: dispute.id },
+    data: {
+      status: parsed.data.status,
+      adminNote: parsed.data.adminNote?.trim() || null,
+      ...(parsed.data.status === "CONTACTING" ? { contactedAt: dispute.contactedAt ?? now } : {}),
+      ...(parsed.data.status === "RESOLVED" ? { resolvedAt: now } : {}),
+    },
+  });
+  await audit(admin.phone ?? admin.email ?? admin.name, "DELIVERY_DISPUTE_" + parsed.data.status, dispute.order.orderNumber, parsed.data.adminNote || undefined);
+  revalidatePath("/");
+  return {
+    ok: true,
+    message: parsed.data.status === "CONTACTING"
+      ? "وضعیت پرونده به «در حال پیگیری و تماس با مشتری» تغییر کرد."
+      : "پرونده اعتراض به‌عنوان حل‌شده ثبت شد.",
+  };
+}

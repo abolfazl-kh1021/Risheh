@@ -71,9 +71,8 @@ export function DeepZoomViewer({ artworkId, imageIndex, previewUrl, title, onClo
   }, [onClose]);
 
   const fitBase = meta && vp.w > 0 ? Math.min(vp.w / meta.width, vp.h / meta.height, 1) : 1;
-  // Zoom cap: displayed width may never exceed the protected 2048px source
-  // («حداکثر سطح زوم معادل ۲۰۰۰ تا ۲۵۰۰px») — the full-res photo never leaks.
-  const maxZoom = meta && fitBase > 0 ? Math.min(8, 2048 / (meta.width * fitBase)) : 1;
+  // Stop at native source pixels; smaller sources are never upscaled and advertised as 4K.
+  const maxZoom = meta && fitBase > 0 ? Math.min(12, 1 / fitBase) : 1;
   const dw = meta ? meta.width * fitBase * zoom : 0;
   const dh = meta ? meta.height * fitBase * zoom : 0;
 
@@ -203,7 +202,7 @@ export function DeepZoomViewer({ artworkId, imageIndex, previewUrl, title, onClo
           <p className="text-white text-sm font-bold truncate">{title}</p>
           <p className="text-[11px] text-white/60 flex items-center gap-1">
             <MSymbol name="zoom_in" size={13} />
-            بزرگ‌نمایی تکه‌تکه — سطح زوم روی نسخه محافظت‌شده ۲۰۴۸px قفل است
+            بزرگ‌نمایی تکه‌تکه — تا وضوح واقعی تصویر، حداکثر ۴K
           </p>
         </div>
         <button

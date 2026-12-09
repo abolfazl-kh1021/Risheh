@@ -135,6 +135,22 @@ export type OwnershipCertificateDTO = {
   issuedAt: string;
 };
 
+export type DeliveryDisputeDTO = {
+  id: string;
+  issueType: string;
+  description: string;
+  buyerName: string;
+  buyerPhone: string;
+  status: string;
+  adminNote?: string | null;
+  createdAt: string;
+};
+
+export type AdminDeliveryDisputeDTO = DeliveryDisputeDTO & {
+  orderNumber: string;
+  imageUrl: string | null;
+};
+
 export type OrderDTO = {
   id: string;
   orderNumber: string;
@@ -149,6 +165,8 @@ export type OrderDTO = {
   shipping: number;
   total: number;
   status: string;
+  deliveredAt: string | null;
+  deliveryDispute?: DeliveryDisputeDTO | null;
   createdAt: string;
   items: OrderItemDTO[];
   tracking: Array<{ id: string; status: string; detail?: string | null; actor: string; createdAt: string }>;
@@ -417,6 +435,7 @@ export type AppData = {
       artworks: number;
       orders: number;
       revenue: number;
+      pendingDeliveryDisputes: number;
       pendingMembers: number;
       pendingArtworks: number;
       messages: number;
@@ -431,5 +450,6 @@ export type AppData = {
       sellerName: string;
     }>;
     discounts: AdminDiscountsDTO;
+    deliveryDisputes: AdminDeliveryDisputeDTO[];
   };
 };

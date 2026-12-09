@@ -2,3 +2,4 @@ requests>=2.32,<3
 Pillow>=10.4,<12
 rembg[cpu]==2.0.67
 keyring>=25,<26
+# Free public Stable Fast 3D Space is called through its Gradio queue API (no paid SDK/API).

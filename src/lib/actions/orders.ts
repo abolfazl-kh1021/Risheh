@@ -547,7 +547,10 @@ export async function updateOrderStatusAction(
   await dbTx(async (tx) => {
     await tx.order.update({
       where: { id: order.id },
-      data: { status: parsed.data.status },
+      data: {
+        status: parsed.data.status,
+        ...(parsed.data.status === "DELIVERED" ? { deliveredAt: new Date() } : {}),
+      },
     });
     await tx.trackingEvent.create({
       data: {

@@ -20,7 +20,7 @@ import sharp from "sharp";
 
 const DIRS = ["public/assets/img", "public/uploads"];
 const MIN_SAVING = 0.08;
-const MAX_EDGE = 1600;
+const MAX_EDGE = 4096;
 
 async function* walk(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {

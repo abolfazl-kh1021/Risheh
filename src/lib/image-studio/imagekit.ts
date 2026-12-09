@@ -92,3 +92,57 @@ export function assertPrivateImageKitImage(
   }
   return { fileId, filePath, url, size };
 }
+
+
+/** Validates a privately uploaded GLB (non-image) before it is attached to a 3D model. */
+export function assertPrivateImageKitGlb(
+  details: Record<string, unknown>,
+  expectedFolder: string,
+  maximumBytes = 25 * 1024 * 1024
+): { fileId: string; filePath: string; url: string; size: number } {
+  const fileId = String(details.fileId || "");
+  const filePath = String(details.filePath || "");
+  const url = String(details.url || "");
+  const size = Number(details.size || 0);
+  const fileType = String(details.fileType || "").toLowerCase();
+  const isPrivateFile = details.isPrivateFile;
+  const folder = expectedFolder.replace(/\/+$/, "");
+
+  if (!fileId || !filePath.startsWith(folder + "/")) {
+    throw new Error("فایل مدل در پوشهٔ خصوصی مورد انتظار ذخیره نشده است.");
+  }
+  if (!filePath.toLowerCase().endsWith(".glb")) {
+    throw new Error("فایل خروجی باید GLB باشد.");
+  }
+  if (!url.startsWith(imageKitConfig().urlEndpoint + "/")) {
+    throw new Error("ImageKit نشانی غیرمنتظره‌ای برای مدل برگرداند.");
+  }
+  if (fileType === "image") {
+    throw new Error("فایل خروجی به‌عنوان تصویر ثبت شده، نه فایل سه‌بعدی.");
+  }
+  if (isPrivateFile !== true) {
+    throw new Error("ImageKit خصوصی بودن فایل سه‌بعدی را تأیید نکرد.");
+  }
+  if (!Number.isSafeInteger(size) || size < 20 || size > maximumBytes) {
+    throw new Error("اندازهٔ فایل GLB معتبر نیست یا از سقف ۲۵ مگابایت بیشتر است.");
+  }
+  return { fileId, filePath, url, size };
+}
+
+/** Deletes a generated asset when an admin removes an unused/failed generation. */
+export async function deleteImageKitFile(fileId: string): Promise<void> {
+  const { privateKey } = imageKitConfig();
+  if (!/^[A-Za-z0-9_-]{8,128}$/.test(fileId)) throw new Error("Invalid ImageKit file ID.");
+  const response = await fetch("https://api.imagekit.io/v1/files/" + encodeURIComponent(fileId), {
+    method: "DELETE",
+    headers: {
+      Authorization: "Basic " + Buffer.from(privateKey + ":").toString("base64"),
+      Accept: "application/json",
+    },
+    cache: "no-store",
+  });
+  if (!response.ok && response.status !== 404) {
+    const message = await response.text().catch(() => "");
+    throw new Error("ImageKit could not delete the 3D file (" + response.status + "): " + message.slice(0, 250));
+  }
+}

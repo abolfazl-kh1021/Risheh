@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
 import { getCurrentUser, getGuestKey } from "@/lib/session";
 import { cached, invalidateCache, PUBLIC_CATALOG_KEY, PUBLIC_CATALOG_TTL_MS } from "@/lib/cache";
 import type {
@@ -118,6 +119,7 @@ export function mapOrder(o: Prisma.OrderGetPayload<{
     tracking: true;
     payments: true;
     certificates: true;
+    dispute: true;
   };
 }>): OrderDTO {
   return {
@@ -134,6 +136,19 @@ export function mapOrder(o: Prisma.OrderGetPayload<{
     shipping: o.shipping,
     total: o.total,
     status: o.status,
+    deliveredAt: o.deliveredAt?.toISOString() ?? null,
+    deliveryDispute: o.dispute
+      ? {
+          id: o.dispute.id,
+          issueType: o.dispute.issueType,
+          description: o.dispute.description,
+          buyerName: o.dispute.buyerName,
+          buyerPhone: o.dispute.buyerPhone,
+          status: o.dispute.status,
+          adminNote: o.dispute.adminNote,
+          createdAt: o.dispute.createdAt.toISOString(),
+        }
+      : null,
     createdAt: o.createdAt.toISOString(),
     items: o.items.map(
       (i: (typeof o.items)[number] & { artwork?: { code?: string } }) => ({
@@ -245,14 +260,14 @@ async function loadPublicCatalog(): Promise<{
   // non-Gold workshop's product, the URL is never attached (defense in depth;
   // generation itself is already blocked server-side for non-Gold plans).
   const published3d = await db.product3DModel.findMany({
-    where: { status: "PUBLISHED" },
+    where: { status: "PUBLISHED", generationMethod: "IMAGE_TO_3D", modelUrl: { not: null } },
     select: { id: true, productId: true },
     orderBy: { publishedAt: "desc" },
   });
   const model3dByProduct = new Map<string, string>();
   for (const m of published3d) {
     if (!model3dByProduct.has(m.productId)) {
-      model3dByProduct.set(m.productId, `/api/3d-models/${m.id}/file`);
+      model3dByProduct.set(m.productId, `/3d-viewer/${m.id}`);
     }
   }
   for (const a of artworks) {
@@ -335,6 +350,8 @@ export async function loadAppData(): Promise<AppData> {
           tracking: true,
           payments: true,
           certificates: true,
+
+          dispute: true,
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -373,6 +390,8 @@ export async function loadAppData(): Promise<AppData> {
           tracking: true,
           payments: true,
           certificates: true,
+
+          dispute: true,
         },
         orderBy: { createdAt: "desc" },
       }),
@@ -477,6 +496,8 @@ export async function loadAppData(): Promise<AppData> {
             tracking: true,
             payments: true,
             certificates: true,
+
+            dispute: true,
           },
           orderBy: { createdAt: "desc" },
         }),
@@ -494,6 +515,12 @@ export async function loadAppData(): Promise<AppData> {
       ]);
 
     data.notifications = adminNotifs.map(mapNotification);
+
+    const deliveryDisputesRaw = await db.deliveryDispute.findMany({
+      include: { order: { select: { orderNumber: true } } },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
 
     // Revenue aggregated in the DB instead of loading every order into memory.
     const revenueAgg = await db.order.aggregate({
@@ -576,11 +603,27 @@ export async function loadAppData(): Promise<AppData> {
         artworks: artworkCount,
         orders: orderCount,
         revenue,
+        pendingDeliveryDisputes: deliveryDisputesRaw.filter((d) => d.status !== "RESOLVED").length,
         pendingMembers,
         pendingArtworks,
         messages: messages.filter((m) => !m.handled).length,
       },
       discounts: await loadAdminDiscounts(),
+      deliveryDisputes: deliveryDisputesRaw.map((d) => ({
+        id: d.id,
+        orderNumber: d.order.orderNumber,
+        issueType: d.issueType,
+        description: d.description,
+        buyerName: d.buyerName,
+        buyerPhone: d.buyerPhone,
+        status: d.status,
+        adminNote: d.adminNote,
+        createdAt: d.createdAt.toISOString(),
+        imageUrl: (() => {
+          try { return createImageKitSignedUrl(d.imageFilePath, 3600); }
+          catch { return null; }
+        })(),
+      })),
     };
   }
 

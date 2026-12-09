@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/ai-product-image-studio
+      - feature/storefront-disputes-gold-360
     paths:
       - "desktop_agent/**"
       - ".github/workflows/image-studio-desktop.yml"

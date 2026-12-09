@@ -11,7 +11,13 @@ class AgentApiError(RuntimeError):
 
 
 class AgentApiClient:
-    def __init__(self, base_url: str, token: str, agent_id: str) -> None:
+    def __init__(
+        self,
+        base_url: str,
+        token: str,
+        agent_id: str,
+        vercel_bypass_token: str | None = None,
+    ) -> None:
         self.base_url = base_url.rstrip("/") + "/"
         self.session = requests.Session()
         self.session.headers.update({
@@ -19,6 +25,11 @@ class AgentApiClient:
             "X-Image-Studio-Agent": agent_id,
             "Accept": "application/json",
         })
+        if vercel_bypass_token and vercel_bypass_token.strip():
+            # Preview deployments may have Vercel Authentication enabled.
+            # This header only bypasses deployment protection; API routes
+            # still enforce the separate IMAGE_STUDIO_AGENT_TOKEN.
+            self.session.headers["x-vercel-protection-bypass"] = vercel_bypass_token.strip()
 
     def _url(self, path: str) -> str:
         return urljoin(self.base_url, path.lstrip("/"))
@@ -43,7 +54,11 @@ class AgentApiClient:
         return data.get("job")
 
     def download_source(self, source_url: str, maximum_bytes: int = 15 * 1024 * 1024) -> bytes:
-        with requests.get(source_url, stream=True, timeout=(15, 90)) as response:
+        from urllib.parse import urlparse
+        target_host = urlparse(source_url).netloc.lower()
+        base_host = urlparse(self.base_url).netloc.lower()
+        requester = self.session if target_host == base_host else requests
+        with requester.get(source_url, stream=True, timeout=(15, 120)) as response:
             response.raise_for_status()
             chunks: list[bytes] = []
             total = 0
@@ -112,6 +127,69 @@ class AgentApiClient:
     def fail(self, asset_id: str, message: str) -> None:
         response = self.session.post(
             self._url(f"/api/image-studio/agent/jobs/{asset_id}/fail"),
+            json={"error": message[:900]},
+            timeout=(10, 30),
+        )
+        self._json(response)
+
+
+    def claim_next_3d(self) -> dict[str, Any] | None:
+        response = self.session.post(self._url("api/image-studio/agent/3d-jobs/claim"), timeout=(10, 30))
+        return self._json(response).get("job")
+
+    def heartbeat_3d(self, model_id: str) -> None:
+        response = self.session.post(self._url(f"api/image-studio/agent/3d-jobs/{model_id}/heartbeat"), timeout=(10, 20))
+        self._json(response)
+
+    def update_3d_progress(self, model_id: str, progress: int, stage: str) -> None:
+        response = self.session.post(
+            self._url(f"api/image-studio/agent/3d-jobs/{model_id}/progress"),
+            json={"progress": int(progress), "stage": str(stage)[:240]},
+            timeout=(10, 20),
+        )
+        self._json(response)
+
+    def get_3d_upload_auth(self, model_id: str) -> dict[str, Any]:
+        response = self.session.post(
+            self._url(f"api/image-studio/agent/3d-jobs/{model_id}/upload-auth"),
+            timeout=(10, 20),
+        )
+        return self._json(response)
+
+    def upload_glb(self, auth: dict[str, Any], glb_bytes: bytes) -> str:
+        data = {
+            "fileName": auth["fileName"],
+            "publicKey": auth["publicKey"],
+            "token": auth["token"],
+            "expire": str(auth["expire"]),
+            "signature": auth["signature"],
+            "folder": auth["folder"],
+            "isPrivateFile": "true",
+            "useUniqueFileName": "false",
+            "fileType": "non-image",
+        }
+        files = {"file": (auth["fileName"], glb_bytes, "model/gltf-binary")}
+        response = requests.post(auth["uploadUrl"], data=data, files=files, timeout=(30, 300))
+        try:
+            result = response.json()
+        except ValueError as exc:
+            raise AgentApiError(f"ImageKit پاسخ معتبر برنگرداند (HTTP {response.status_code}).") from exc
+        if not response.ok or not result.get("fileId"):
+            message = result.get("message") or result.get("help") or result.get("error") or "آپلود GLB به ImageKit ناموفق بود."
+            raise AgentApiError(str(message))
+        return str(result["fileId"])
+
+    def complete_3d(self, model_id: str, file_id: str, metadata: dict[str, Any]) -> None:
+        response = self.session.post(
+            self._url(f"api/image-studio/agent/3d-jobs/{model_id}/complete"),
+            json={"fileId": file_id, "metadata": metadata},
+            timeout=(15, 45),
+        )
+        self._json(response)
+
+    def fail_3d(self, model_id: str, message: str) -> None:
+        response = self.session.post(
+            self._url(f"api/image-studio/agent/3d-jobs/{model_id}/fail"),
             json={"error": message[:900]},
             timeout=(10, 30),
         )

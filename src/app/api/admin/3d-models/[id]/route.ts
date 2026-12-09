@@ -1,111 +1,126 @@
 import { NextRequest, NextResponse } from "next/server";
-import { unlink } from "fs/promises";
-import path from "path";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { MODEL_STORAGE_DIR, isValidStorageKey } from "@/lib/3d/storage";
+import { checkProduct3dEligibility } from "@/lib/3d/permissions";
 import { invalidatePublicCatalog } from "@/lib/data";
+import { deleteImageKitFile } from "@/lib/image-studio/imagekit";
 
 export const runtime = "nodejs";
+type Action = "approve" | "reject" | "publish" | "unpublish" | "notes" | "retry";
 
-type LifecycleAction = "approve" | "reject" | "publish" | "unpublish" | "notes";
-
-const STATUS_FA: Record<string, string> = {
-  PENDING: "در انتظار فایل",
-  PROCESSING: "در حال پردازش",
-  READY_FOR_REVIEW: "آماده بازبینی",
-  APPROVED: "تاییدشده",
-  PUBLISHED: "منتشرشده",
-  REJECTED: "ردشده",
-  FAILED: "ناموفق",
-};
-
-/**
- * Admin 3D Studio — review lifecycle (server-enforced):
- *   approve   : READY_FOR_REVIEW → APPROVED
- *   publish   : APPROVED         → PUBLISHED   (only approved models go live)
- *   unpublish : PUBLISHED        → APPROVED    (never destroys the version)
- *   reject    : READY_FOR_REVIEW → REJECTED    (reason required)
- *   notes     : set adminNotes on any version
- *   DELETE    : only REJECTED/FAILED drafts; PUBLISHED/APPROVED rows are
- *               version history and are never hard-deleted.
- */
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!user || user.role !== "ADMIN") {
     return NextResponse.json({ ok: false, error: "دسترسی مدیریتی لازم است." }, { status: 403 });
   }
   const { id } = await ctx.params;
-  const body = (await req.json().catch(() => null)) as
-    | { action?: LifecycleAction; rejectionReason?: string; adminNotes?: string }
-    | null;
-  const action = body?.action;
-  if (!action) {
-    return NextResponse.json({ ok: false, error: "عملیاتی ارسال نشده است." }, { status: 400 });
+  const body = await req.json().catch(() => null) as {
+    action?: Action;
+    rejectionReason?: string;
+    adminNotes?: string;
+  } | null;
+  if (!body?.action) {
+    return NextResponse.json({ ok: false, error: "عملیات مشخص نشده است." }, { status: 400 });
   }
 
-  const model = await db.product3DModel.findUnique({ where: { id } });
-  if (!model) {
-    return NextResponse.json({ ok: false, error: "نسخه مدل یافت نشد." }, { status: 404 });
+  const model = await db.product3DModel.findUnique({
+    where: { id },
+    include: { product: { select: { status: true, seller: { select: { planId: true } } } } },
+  });
+  if (!model) return NextResponse.json({ ok: false, error: "نسخهٔ سه‌بعدی پیدا نشد." }, { status: 404 });
+
+  if (body.action === "notes") {
+    await db.product3DModel.update({
+      where: { id },
+      data: { adminNotes: body.adminNotes?.trim().slice(0, 1000) || null },
+    });
+    return NextResponse.json({ ok: true, status: model.status, message: "یادداشت مدیریت ذخیره شد." });
   }
 
-  const s = model.status;
-  let data: Record<string, unknown> = {};
-  let message = "";
+  if (model.generationMethod !== "IMAGE_TO_3D") {
+    return NextResponse.json({
+      ok: false,
+      error: "این نسخه با سیستم قالب قدیمی ساخته شده است. برای تغییرات آن، نسخهٔ جدید مبتنی بر هوش مصنوعی ایجاد کنید.",
+    }, { status: 409 });
+  }
 
-  if (action === "notes") {
-    data = { adminNotes: body?.adminNotes?.slice(0, 1000) ?? null };
-    message = "یادداشت مدیریت ذخیره شد.";
-  } else if (action === "approve") {
-    if (s !== "READY_FOR_REVIEW") {
-      return NextResponse.json(
-        { ok: false, error: `فقط نسخه‌های «آماده بازبینی» قابل تایید هستند (وضعیت فعلی: ${STATUS_FA[s] ?? s}).` },
-        { status: 409 }
-      );
+  const eligibility = await checkProduct3dEligibility(model.productId);
+  if (!eligibility.ok) return NextResponse.json({ ok: false, error: eligibility.error }, { status: 403 });
+  if (model.product.status !== "PUBLISHED") {
+    return NextResponse.json({ ok: false, error: "محصول باید در فروشگاه منتشر شده باشد." }, { status: 409 });
+  }
+
+  if (body.action === "retry") {
+    if (model.status !== "FAILED") {
+      return NextResponse.json({ ok: false, error: "فقط کارهای ناموفق قابل تلاش مجدد هستند." }, { status: 409 });
     }
-    data = { status: "APPROVED", approvedAt: new Date(), rejectionReason: null };
-    message = "مدل تایید شد؛ اکنون قابل انتشار است.";
-  } else if (action === "publish") {
-    if (s !== "APPROVED" && s !== "PUBLISHED") {
-      return NextResponse.json(
-        { ok: false, error: "فقط مدل‌های تاییدشده قابل انتشار هستند. ابتدا بازبینی و تایید را انجام دهید." },
-        { status: 409 }
-      );
+    await db.product3DModel.update({
+      where: { id },
+      data: {
+        status: "PENDING",
+        generationProgress: 0,
+        generationError: null,
+        generationStage: "در انتظار تلاش مجدد",
+        generationAttempts: 0,
+        generationAgentId: null,
+        generationClaimedAt: null,
+        modelUrl: null,
+        modelFileId: null,
+      },
+    });
+  } else if (body.action === "approve") {
+    if (model.status !== "READY_FOR_REVIEW" || !model.modelUrl || !model.modelFileId) {
+      return NextResponse.json({ ok: false, error: "فقط مدل GLB کامل و آمادهٔ بازبینی قابل تأیید است." }, { status: 409 });
     }
-    data = { status: "PUBLISHED", publishedAt: new Date() };
-    message = "مدل منتشر شد؛ دکمه نمای ۳۶۰ درجه در صفحه محصول فعال است.";
-  } else if (action === "unpublish") {
-    if (s !== "PUBLISHED") {
-      return NextResponse.json(
-        { ok: false, error: "این نسخه در حال حاضر منتشر نشده است." },
-        { status: 409 }
-      );
+    await db.product3DModel.update({
+      where: { id },
+      data: { status: "APPROVED", approvedAt: new Date(), rejectionReason: null },
+    });
+  } else if (body.action === "publish") {
+    if (model.status !== "APPROVED" || !model.modelUrl || !model.modelFileId) {
+      return NextResponse.json({ ok: false, error: "ابتدا مدل واقعی را بررسی و تأیید کنید." }, { status: 409 });
     }
-    data = { status: "APPROVED" };
-    message = "انتشار مدل متوقف شد (نسخه حفظ شد).";
-  } else if (action === "reject") {
-    if (s !== "READY_FOR_REVIEW" && s !== "APPROVED") {
-      return NextResponse.json(
-        { ok: false, error: `وضعیت فعلی (${STATUS_FA[s] ?? s}) قابل رد کردن نیست.` },
-        { status: 409 }
-      );
+    await db.$transaction(async (tx) => {
+      await tx.product3DModel.updateMany({
+        where: { productId: model.productId, status: "PUBLISHED", id: { not: id } },
+        data: { status: "APPROVED" },
+      });
+      await tx.product3DModel.update({
+        where: { id },
+        data: { status: "PUBLISHED", publishedAt: new Date() },
+      });
+    });
+  } else if (body.action === "unpublish") {
+    if (model.status !== "PUBLISHED") {
+      return NextResponse.json({ ok: false, error: "این نسخه منتشر نشده است." }, { status: 409 });
     }
-    const reason = body?.rejectionReason?.trim();
-    if (!reason) {
-      return NextResponse.json(
-        { ok: false, error: "برای رد کردن مدل، ثبت دلیل الزامی است." },
-        { status: 400 }
-      );
+    await db.product3DModel.update({ where: { id }, data: { status: "APPROVED" } });
+  } else if (body.action === "reject") {
+    const reason = body.rejectionReason?.trim();
+    if (model.status !== "READY_FOR_REVIEW" && model.status !== "APPROVED") {
+      return NextResponse.json({ ok: false, error: "این وضعیت قابل رد کردن نیست." }, { status: 409 });
     }
-    data = { status: "REJECTED", rejectionReason: reason.slice(0, 1000) };
-    message = "مدل رد شد و دلیل آن ثبت شد.";
+    if (!reason) return NextResponse.json({ ok: false, error: "برای رد کردن، ثبت دلیل الزامی است." }, { status: 400 });
+    await db.product3DModel.update({
+      where: { id },
+      data: { status: "REJECTED", rejectionReason: reason.slice(0, 1000) },
+    });
   } else {
-    return NextResponse.json({ ok: false, error: "عملیات ناشناخته." }, { status: 400 });
+    return NextResponse.json({ ok: false, error: "عملیات ناشناخته است." }, { status: 400 });
   }
 
-  await db.product3DModel.update({ where: { id }, data });
   invalidatePublicCatalog();
-  return NextResponse.json({ ok: true, message, status: data.status ?? s });
+  const status =
+    body.action === "publish" ? "PUBLISHED" :
+    body.action === "retry" ? "PENDING" :
+    body.action === "unpublish" || body.action === "approve" ? "APPROVED" : "REJECTED";
+  const message =
+    body.action === "approve" ? "مدل تولیدشده تأیید شد؛ اکنون قابل انتشار است." :
+    body.action === "publish" ? "مدل سه‌بعدی واقعی منتشر شد و دکمهٔ آن در صفحهٔ محصول فعال است." :
+    body.action === "unpublish" ? "انتشار متوقف شد؛ فایل مدل و نسخه حفظ شدند." :
+    body.action === "retry" ? "کار دوباره در صف تولید قرار گرفت." :
+    "مدل رد شد و دلیل آن ثبت شد.";
+  return NextResponse.json({ ok: true, status, message }, { headers: { "Cache-Control": "no-store" } });
 }
 
 export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -115,24 +130,18 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   }
   const { id } = await ctx.params;
   const model = await db.product3DModel.findUnique({ where: { id } });
-  if (!model) {
-    return NextResponse.json({ ok: false, error: "نسخه مدل یافت نشد." }, { status: 404 });
+  if (!model) return NextResponse.json({ ok: false, error: "نسخهٔ سه‌بعدی پیدا نشد." }, { status: 404 });
+  if (["PENDING", "PROCESSING", "APPROVED", "PUBLISHED"].includes(model.status)) {
+    return NextResponse.json({ ok: false, error: "کار فعال یا نسخهٔ تأییدشده را نمی‌توان حذف کرد؛ ابتدا وضعیت آن را تعیین کنید." }, { status: 409 });
   }
-  if (model.status === "PUBLISHED" || model.status === "APPROVED") {
-    return NextResponse.json(
-      {
-        ok: false,
-        error:
-          "نسخه‌های تاییدشده/منتشرشده بخشی از تاریخچه محصول هستند و حذف نمی‌شوند؛ از «توقف انتشار» استفاده کنید.",
-      },
-      { status: 409 }
-    );
+  if (model.modelFileId) {
+    try { await deleteImageKitFile(model.modelFileId); }
+    catch (error) {
+      console.error("[3d] ImageKit model delete failed:", error);
+      return NextResponse.json({ ok: false, error: "حذف فایل GLB از ImageKit ناموفق بود؛ نسخه حذف نشد." }, { status: 502 });
+    }
   }
-
   await db.product3DModel.delete({ where: { id } });
-  if (model.modelUrl && isValidStorageKey(model.modelUrl)) {
-    await unlink(path.join(MODEL_STORAGE_DIR, model.modelUrl)).catch(() => undefined);
-  }
   invalidatePublicCatalog();
-  return NextResponse.json({ ok: true, message: "نسخه مدل حذف شد." });
+  return NextResponse.json({ ok: true, message: "نسخه و فایل سه‌بعدی آن حذف شدند." });
 }

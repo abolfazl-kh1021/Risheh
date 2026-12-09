@@ -163,6 +163,14 @@ const ICON_CODEPOINTS: Record<string, number> = {
   straighten: 0xE41C,
   layers: 0xE53B,
   image: 0xE3F4,
+  password: 0xE0DA,
+  refresh: 0xE5D5,
+  report_problem: 0xE8B2,
+  download: 0xE2C4,
+  open_in_new: 0xE89E,
+  auto_awesome: 0xE65F,
+  folder_open: 0xE2C8,
+  error_outline: 0xE001,
 };
 
 export function MSymbol({
@@ -176,14 +184,14 @@ export function MSymbol({
   filled?: boolean;
   size?: number;
 }) {
-  const cp = ICON_CODEPOINTS[name];
+  const cp = ICON_CODEPOINTS[name] ?? ICON_CODEPOINTS.help_outline ?? 0xE8FD;
   return (
     <span
       aria-hidden="true"
       className={cn("material-symbols-outlined", filled && "filled", className)}
       style={size ? { fontSize: size } : undefined}
     >
-      {cp === undefined ? name : String.fromCodePoint(cp)}
+      {String.fromCodePoint(cp)}
     </span>
   );
 }
