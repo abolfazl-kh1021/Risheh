@@ -6,6 +6,8 @@ import { getProduct3DTemplate } from "@/lib/3d/templates";
 import { cn } from "@/lib/utils";
 
 declare module "react" {
+  // React type augmentation is a required TypeScript pattern for custom elements.
+  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace JSX {
     interface IntrinsicElements {
       "model-viewer": React.DetailedHTMLProps<React.HTMLAttributes<HTMLElement>, HTMLElement> & {
