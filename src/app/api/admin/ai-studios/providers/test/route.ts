@@ -147,7 +147,12 @@ export async function POST(req: NextRequest) {
 
   const testedAt = new Date();
 
-  const saveResult = async (success: boolean, message: string, status: number) => {
+  const saveResult = async (
+    success: boolean,
+    message: string,
+    status: number,
+    extra: Record<string, unknown> = {},
+  ) => {
     await db.aiStudioProvider.update({
       where: { studio },
       data: {
@@ -163,6 +168,7 @@ export async function POST(req: NextRequest) {
         status,
         message,
         error: success ? undefined : message,
+        ...extra,
       },
       {
         status: success ? 200 : 502,
@@ -350,7 +356,15 @@ export async function POST(req: NextRequest) {
           "تست واقعی Photoroom Sandbox موفق شد: کلید پذیرفته شد، تصویر محصول پردازش شد و خروجی واترمارک‌دار برای بازبینی در صف استودیو ذخیره شد." +
           (asset.artwork?.title ? " محصول: " + asset.artwork.title + "." : "") +
           " این تست همان تصویر صف‌شده را پردازش کرد؛ برای تولید این خروجی درخواست آزمایشی جداگانه‌ای مصرف نشد.";
-        return await saveResult(true, message, response.status);
+        return await saveResult(
+          true,
+          message,
+          response.status,
+          {
+            processedUrl: "/api/image-studio/assets/" + asset.id + "/image?variant=processed",
+            assetId: asset.id,
+          },
+        );
       } catch (error) {
         if (uploadedPathname) {
           await deleteStudioBinaryBlob({ blobPathname: uploadedPathname }).catch((cleanupError) => {
