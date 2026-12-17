@@ -5,7 +5,7 @@
  *
  * A compact, dependency-free tile viewer: it reads the tile pyramid served by
  * /api/zoom (sharp on the server), lets the visitor pan (drag), zoom (wheel,
- * pinch, double-tap, buttons) and caps the zoom at the native (capped 2048px)
+ * pinch, double-tap, buttons) and caps the zoom at the native (capped 4096px)
  * source — the full-resolution photo never leaks.
  */
 
