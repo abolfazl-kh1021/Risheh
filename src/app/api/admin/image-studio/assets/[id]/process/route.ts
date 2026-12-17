@@ -210,7 +210,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (!upstream.ok) {
       const detail = await upstream.text().catch(() => "");
       if (provider.protocol === "PHOTOROOM_IMAGE_EDIT") {
-        let detailMessage = detail.slice(0, 700).replace(/\\s+/g, " ").trim();
+        let detailMessage = detail.slice(0, 700).replace(/\s+/g, " ").trim();
         try {
           const parsed = JSON.parse(detail) as {
             error?: string | { message?: string; details?: unknown };
