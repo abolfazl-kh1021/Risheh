@@ -4,6 +4,7 @@ import path from "path";
 import sharp from "sharp";
 import { db } from "@/lib/db";
 import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
+import { readStudioBinaryBuffer } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -41,9 +42,9 @@ async function loadImageSource(artworkId: string, index: number): Promise<Buffer
     if (!asset || asset.artworkId !== artworkId || asset.status !== "APPROVED") return null;
     const fileId = asset.selectedVariant === "ORIGINAL" ? asset.originalFileId : asset.processedFileId;
     if (fileId) {
-      const stored = await db.studioBinaryAsset.findUnique({ where: { id: fileId }, select: { data: true, byteSize: true } });
-      if (stored && stored.byteSize <= MAX_SOURCE_BYTES) {
-        const bytes = Buffer.from(stored.data);
+      const stored = await db.studioBinaryAsset.findUnique({ where: { id: fileId }, select: { data: true, blobPathname: true, contentType: true, byteSize: true } });
+      if (stored && stored.byteSize <= MAX_SOURCE_BYTES && (stored.blobPathname || stored.data)) {
+        const bytes = await readStudioBinaryBuffer(stored);
         return bytes.length > 0 && bytes.length <= MAX_SOURCE_BYTES ? bytes : null;
       }
     }

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { db } from "@/lib/db";
 import { getCurrentUser, rateLimit } from "@/lib/session";
+import { uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -38,6 +39,7 @@ export async function POST(req: NextRequest) {
     (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP");
   if (!signatureValid) return NextResponse.json({ ok: false, error: "محتوای فایل با نوع تصویر اعلام‌شده مطابقت ندارد." }, { status: 415 });
 
+  let uploadedPathname: string | null = null;
   try {
     const normalized = await sharp(bytes, { failOn: "error", limitInputPixels: 40000 * 40000 })
       .rotate()
@@ -52,9 +54,18 @@ export async function POST(req: NextRequest) {
     const fileId = randomUUID();
     const imagePath = "/api/image-studio/assets/" + assetId + "/image";
     const dimensions = await sharp(normalized).metadata();
+    const stored = await uploadStudioBinary(fileId, "product-images", assetId + "-original.webp", "image/webp", normalized);
+    uploadedPathname = stored.blobPathname;
     await db.$transaction(async (tx) => {
       await tx.studioBinaryAsset.create({
-        data: { id: fileId, contentType: "image/webp", fileName: assetId + "-original.webp", byteSize: normalized.length, data: normalized },
+        data: {
+          id: fileId,
+          contentType: "image/webp",
+          fileName: assetId + "-original.webp",
+          byteSize: stored.byteSize,
+          data: null,
+          blobPathname: stored.blobPathname,
+        },
       });
       await tx.imageStudioAsset.create({
         data: {
@@ -66,12 +77,18 @@ export async function POST(req: NextRequest) {
       });
     });
 
+    uploadedPathname = null;
     return NextResponse.json({
       ok: true, assetId, imagePath, width: dimensions.width, height: dimensions.height,
-      message: "تصویر به‌صورت خصوصی در فضای داده ریشه ذخیره شد.",
+      message: "تصویر به‌صورت خصوصی در فضای ذخیره‌سازی ریشه ثبت شد.",
     }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    console.error("[image-studio] internal image upload failed:", error);
+    if (uploadedPathname) {
+      await deleteStudioBinaryBlob({ blobPathname: uploadedPathname }).catch((cleanupError) => {
+        console.error("[image-studio] private blob cleanup failed:", cleanupError);
+      });
+    }
+    console.error("[image-studio] private image upload failed:", error);
     return NextResponse.json({ ok: false, error: "ذخیره‌سازی امن تصویر در ریشه ناموفق بود." }, { status: 500 });
   }
 }

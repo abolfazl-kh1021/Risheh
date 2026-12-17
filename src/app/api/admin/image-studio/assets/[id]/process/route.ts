@@ -4,6 +4,7 @@ import sharp from "sharp";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
+import { uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
 import {
   assertSafeDownloadUrl,
   decryptApiKey,
@@ -117,6 +118,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   if (provider.lastTestStatus !== "SUCCESS") return NextResponse.json({ ok: false, error: "ابتدا اتصال API استودیوی تصویر را تست کنید؛ سپس پردازش را آغاز کنید." }, { status: 409 });
 
   const prompt = (body?.prompt || DEFAULT_PROMPT).trim().slice(0, 3000);
+  let uploadedPathname: string | null = null;
   try {
     await db.imageStudioAsset.update({
       where: { id },
@@ -150,14 +152,17 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (!normalized.length || normalized.length > MAX_RESULT_BYTES) throw new Error("حجم تصویر نهایی از حد مجاز بیشتر است.");
 
     const fileId = randomUUID();
+    const stored = await uploadStudioBinary(fileId, "image-studio", id + "-processed.webp", "image/webp", normalized);
+    uploadedPathname = stored.blobPathname;
     await db.$transaction(async (tx) => {
       await tx.studioBinaryAsset.create({
         data: {
           id: fileId,
           contentType: "image/webp",
           fileName: id + "-processed.webp",
-          byteSize: normalized.length,
-          data: normalized,
+          byteSize: stored.byteSize,
+          data: null,
+          blobPathname: stored.blobPathname,
         },
       });
       await tx.imageStudioAsset.update({
@@ -172,6 +177,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
         },
       });
     });
+    uploadedPathname = null;
     return NextResponse.json({
       ok: true,
       status: "READY_FOR_REVIEW",
@@ -179,6 +185,11 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       message: "خروجی استودیوی تصویر تولید شد و برای بازبینی شما آماده است.",
     }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
+    if (uploadedPathname) {
+      await deleteStudioBinaryBlob({ blobPathname: uploadedPathname }).catch((cleanupError) => {
+        console.error("[image-studio] processed blob cleanup failed:", cleanupError);
+      });
+    }
     const message = error instanceof Error ? error.message : "تولید تصویر ناموفق بود.";
     await db.imageStudioAsset.update({
       where: { id },

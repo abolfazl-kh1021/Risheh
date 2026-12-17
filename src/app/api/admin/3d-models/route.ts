@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/session";
 import { checkProduct3dEligibility } from "@/lib/3d/permissions";
 import { loadProductImage, detectProductImageMime } from "@/lib/3d/imageSource";
 import { invalidatePublicCatalog } from "@/lib/data";
+import { uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
 import {
   assertSafeDownloadUrl,
   decryptApiKey,
@@ -172,6 +173,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "ابتدا اتصال API را از بخش تنظیمات تست کنید و پس از موفقیت، تولید را شروع کنید." }, { status: 409 });
   }
 
+  let uploadedPathname: string | null = null;
   try {
     const imageBytes = await loadProductImage(images[imageIndex], new URL(req.url).origin);
     const imageMimeType = detectProductImageMime(imageBytes);
@@ -204,6 +206,8 @@ export async function POST(req: NextRequest) {
     const glb = await readGlb(upstream);
     const modelId = randomUUID();
     const fileId = randomUUID();
+    const stored = await uploadStudioBinary(fileId, "3d-models", product.code + "-model.glb", "model/gltf-binary", glb);
+    uploadedPathname = stored.blobPathname;
     const row = await db.$transaction(async (tx) => {
       const last = await tx.product3DModel.findFirst({
         where: { productId: product.id },
@@ -215,8 +219,9 @@ export async function POST(req: NextRequest) {
           id: fileId,
           contentType: "model/gltf-binary",
           fileName: product.code + "-model.glb",
-          byteSize: glb.length,
-          data: glb,
+          byteSize: stored.byteSize,
+          data: null,
+          blobPathname: stored.blobPathname,
         },
       });
       return tx.product3DModel.create({
@@ -238,7 +243,7 @@ export async function POST(req: NextRequest) {
           generationAgentId: null,
           generationClaimedAt: null,
           generationProvider: provider.providerName + " / " + provider.model,
-          params: JSON.stringify({ outputFormat: "glb", storage: "risheh-database" }),
+          params: JSON.stringify({ outputFormat: "glb", storage: "vercel-private-blob" }),
           metadata: JSON.stringify({
             provider: provider.providerName,
             model: provider.model,
@@ -254,6 +259,7 @@ export async function POST(req: NextRequest) {
       });
     });
 
+    uploadedPathname = null;
     await db.auditLog.create({
       data: {
         actor: user.phone ?? user.email ?? user.name,
@@ -271,6 +277,11 @@ export async function POST(req: NextRequest) {
       message: "مدل سه‌بعدی از طریق API تولید و در فضای داخلی ریشه ذخیره شد؛ اکنون می‌توانید آن را پیش‌نمایش، تأیید و منتشر کنید.",
     }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
+    if (uploadedPathname) {
+      await deleteStudioBinaryBlob({ blobPathname: uploadedPathname }).catch((cleanupError) => {
+        console.error("[3d] private blob cleanup failed:", cleanupError);
+      });
+    }
     const message = error instanceof Error ? error.message : "تولید مدل سه‌بعدی ناموفق بود.";
     return NextResponse.json({ ok: false, error: message }, { status: 502 });
   }

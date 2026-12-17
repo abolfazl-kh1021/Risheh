@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/session";
 import { RUNTIME_MARKER, buildImageTo3DViewerHtml } from "@/lib/3d/viewerHtml";
 import { regenerateViewerHtml } from "@/lib/3d/viewerStore";
 import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
+import { readStudioBinaryBuffer } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,10 +39,10 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       try {
         const stored = await db.studioBinaryAsset.findUnique({
           where: { id: model.modelFileId },
-          select: { data: true },
+          select: { data: true, blobPathname: true, contentType: true },
         });
-        if (stored) {
-          standaloneGlb = Buffer.from(stored.data);
+        if (stored && (stored.blobPathname || stored.data)) {
+          standaloneGlb = await readStudioBinaryBuffer(stored);
         } else {
           const signed = createImageKitSignedUrl(model.modelUrl, 300);
           const response = await fetch(signed, { cache: "no-store", signal: AbortSignal.timeout(60000) });

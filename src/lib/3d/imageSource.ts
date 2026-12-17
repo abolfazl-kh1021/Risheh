@@ -2,6 +2,7 @@ import { promises as fs } from "fs";
 import path from "path";
 import { db } from "@/lib/db";
 import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
+import { readStudioBinaryBuffer } from "@/lib/studio-binary-storage";
 
 const MAX_BYTES = 25 * 1024 * 1024;
 const PUBLIC_DIR = path.join(process.cwd(), "public");
@@ -156,8 +157,11 @@ export async function loadProductImage(src: string, origin?: string): Promise<Bu
       ? asset.processedFileId || asset.originalFileId
       : asset.originalFileId || asset.processedFileId;
     if (fileId) {
-      const stored = await db.studioBinaryAsset.findUnique({ where: { id: fileId }, select: { data: true } });
-      if (stored?.data) return assertSupportedImage(Buffer.from(stored.data), "internal Risheh image storage");
+      const stored = await db.studioBinaryAsset.findUnique({ where: { id: fileId }, select: { data: true, blobPathname: true, contentType: true } });
+      if (stored && (stored.blobPathname || stored.data)) {
+        const bytes = await readStudioBinaryBuffer(stored);
+        return assertSupportedImage(bytes, "private Risheh storage");
+      }
     }
 
     // Existing legacy ImageKit assets remain readable until migrated. New

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
+import { getStudioBinaryStream } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
 
@@ -35,19 +36,25 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
   // storage. Legacy ImageKit files remain readable during the migration period.
   const stored = await db.studioBinaryAsset.findUnique({
     where: { id: fileId },
-    select: { contentType: true, fileName: true, byteSize: true, data: true },
+    select: { contentType: true, fileName: true, byteSize: true, data: true, blobPathname: true },
   });
   if (stored) {
-    return new Response(new Uint8Array(stored.data), {
-      status: 200,
-      headers: {
-        "Content-Type": stored.contentType,
-        "Content-Length": String(stored.byteSize),
-        "Content-Disposition": 'inline; filename="' + stored.fileName.replace(/["\\\\]/g, "") + '"',
-        "Cache-Control": asset.status === "APPROVED" ? "public, max-age=3600" : "private, no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    try {
+      const stream = await getStudioBinaryStream(stored);
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "Content-Type": stored.contentType,
+          "Content-Length": String(stored.byteSize),
+          "Content-Disposition": 'inline; filename="' + stored.fileName.replace(/["\\\\]/g, "") + '"',
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    } catch (error) {
+      console.error("[image-studio] private blob read failed:", error);
+      return NextResponse.json({ ok: false, error: "دریافت تصویر از فضای خصوصی ریشه ناموفق بود." }, { status: 502 });
+    }
   }
 
   const legacyPath = variant === "original" ? asset.originalFilePath : asset.processedFilePath;

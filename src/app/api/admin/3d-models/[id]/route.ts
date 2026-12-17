@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/session";
 import { checkProduct3dEligibility } from "@/lib/3d/permissions";
 import { invalidatePublicCatalog } from "@/lib/data";
 import { deleteImageKitFile } from "@/lib/image-studio/imagekit";
+import { deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
 type Action = "approve" | "reject" | "publish" | "unpublish" | "notes" | "retry";
@@ -124,9 +125,15 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
   if (model.modelFileId) {
     const stored = await db.studioBinaryAsset.findUnique({
       where: { id: model.modelFileId },
-      select: { id: true },
+      select: { id: true, blobPathname: true },
     });
     if (stored) {
+      try {
+        await deleteStudioBinaryBlob(stored);
+      } catch (error) {
+        console.error("[3d] private GLB delete failed:", error);
+        return NextResponse.json({ ok: false, error: "حذف فایل خصوصی سه‌بعدی ناموفق بود؛ نسخه حذف نشد." }, { status: 502 });
+      }
       await db.studioBinaryAsset.delete({ where: { id: stored.id } });
     } else if (model.modelUrl) {
       // Preserve cleanup for legacy ImageKit-backed rows only.

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
+import { getStudioBinaryStream } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,19 +21,25 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
 
   const stored = await db.studioBinaryAsset.findUnique({
     where: { id: model.modelFileId },
-    select: { data: true, byteSize: true, fileName: true },
+    select: { data: true, blobPathname: true, contentType: true, byteSize: true, fileName: true },
   });
   if (stored) {
-    return new Response(new Uint8Array(stored.data), {
-      status: 200,
-      headers: {
-        "Content-Type": "model/gltf-binary",
-        "Content-Length": String(stored.byteSize),
-        "Content-Disposition": 'inline; filename="' + stored.fileName.replace(/["\\\\]/g, "") + '"',
-        "Cache-Control": "private, no-store",
-        "X-Content-Type-Options": "nosniff",
-      },
-    });
+    try {
+      const stream = await getStudioBinaryStream(stored);
+      return new Response(stream, {
+        status: 200,
+        headers: {
+          "Content-Type": "model/gltf-binary",
+          "Content-Length": String(stored.byteSize),
+          "Content-Disposition": 'inline; filename="' + stored.fileName.replace(/["\\\\]/g, "") + '"',
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    } catch (error) {
+      console.error("[3d] private GLB read failed:", error);
+      return new Response("GLB unavailable", { status: 502 });
+    }
   }
 
   // Read-only compatibility for models uploaded before internal DB storage.
