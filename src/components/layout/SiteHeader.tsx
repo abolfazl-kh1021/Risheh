@@ -61,9 +61,12 @@ export function SiteHeader({
     };
   }, [userMenu]);
 
-  // Note: navigation-to-anywhere closing is inherently covered by the
-  // outside-click handler above — every navigation requires a click, and any
-  // click outside the menu closes it instantly (the "stuck text" bug fix).
+  // Search text is temporary UI state. Clear it whenever the visitor moves
+  // to another view so a previous product search never leaks into later tasks.
+  useEffect(() => {
+    setQ("");
+    setDrawerOpen(false);
+  }, [activeView]);
 
   const submitSearch = () => {
     const query = q.trim();
