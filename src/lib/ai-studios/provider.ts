@@ -108,8 +108,51 @@ export async function assertSafeDownloadUrl(value: string): Promise<string> {
   return parsed.toString();
 }
 
+/**
+ * Normalize older Cloudflare records that were saved before the native
+ * Workers AI protocol was selected. This is intentionally read-time only:
+ * existing encrypted API keys remain untouched and no database migration is
+ * needed. It also repairs stale /v1/models and /v1/images/edits paths.
+ */
+function normalizeStoredProvider(provider: ProviderRecord | null): ProviderRecord | null {
+  if (!provider || provider.studio !== "IMAGE") return provider;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(provider.baseUrl);
+  } catch {
+    return provider;
+  }
+  if (parsed.hostname.toLowerCase() !== "api.cloudflare.com") return provider;
+
+  const match = /^\/client\/v4\/accounts\/([A-Za-z0-9_-]{16,64})(?:\/ai\/run(?:\/(.+))?)?\/?$/.exec(parsed.pathname);
+  const model = provider.model.trim();
+  if (!match || !/^@cf\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(model) || model.includes("..") || model.includes("//")) {
+    return provider;
+  }
+
+  let embeddedModel = "";
+  if (match[2]) {
+    try {
+      embeddedModel = decodeURIComponent(match[2]);
+    } catch {
+      return provider;
+    }
+  }
+  if (embeddedModel && embeddedModel !== model) return provider;
+
+  return {
+    ...provider,
+    baseUrl: "https://api.cloudflare.com/client/v4/accounts/" + match[1],
+    testPath: "/ai/models/schema?model=" + encodeURIComponent(model),
+    generatePath: "/ai/run/" + model,
+    protocol: "CLOUDFLARE_WORKERS_AI",
+  };
+}
+
 export async function getAiStudioProvider(studio: AiStudioKind): Promise<ProviderRecord | null> {
-  return db.aiStudioProvider.findUnique({ where: { studio } }) as Promise<ProviderRecord | null>;
+  const provider = await db.aiStudioProvider.findUnique({ where: { studio } }) as ProviderRecord | null;
+  return normalizeStoredProvider(provider);
 }
 
 export function publicProvider(provider: ProviderRecord | null) {
