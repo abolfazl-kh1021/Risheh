@@ -115,7 +115,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
   const provider = await getAiStudioProvider("IMAGE");
   if (!provider) return NextResponse.json({ ok: false, error: "ابتدا API استودیوی تصویر را در همین پنل تنظیم و ذخیره کنید." }, { status: 409 });
-  if (provider.protocol !== "OPENAI_IMAGES_EDIT" && provider.protocol !== "CLOUDFLARE_WORKERS_AI") {
+  if (provider.protocol !== "OPENAI_IMAGES_EDIT" && provider.protocol !== "CLOUDFLARE_WORKERS_AI" && provider.protocol !== "PHOTOROOM_IMAGE_EDIT") {
     return NextResponse.json({ ok: false, error: "پروتکل API انتخاب‌شده برای استودیوی تصویر پشتیبانی نمی‌شود." }, { status: 409 });
   }
   if (provider.lastTestStatus !== "SUCCESS") return NextResponse.json({ ok: false, error: "ابتدا اتصال API استودیوی تصویر را تست کنید؛ سپس پردازش را آغاز کنید." }, { status: 409 });
@@ -152,6 +152,33 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       form.append("input_image_0", new Blob([new Uint8Array(referenceImage)], { type: "image/webp" }), "reference.webp");
       form.append("width", String(outputWidth));
       form.append("height", String(outputHeight));
+    } else if (provider.protocol === "PHOTOROOM_IMAGE_EDIT") {
+      // Photoroom Image Editing API v2 uses multipart imageFile and returns
+      // image bytes directly. Sandbox keys are forced for this demo.
+      const sourceMeta = await sharp(original.data, { failOn: "error", limitInputPixels: 40000 * 40000 }).metadata();
+      const maxWidth = Math.min(5000, Math.max(256, sourceMeta.width || 2000));
+      const maxHeight = Math.min(5000, Math.max(256, sourceMeta.height || 2000));
+      const sandboxKeyValue = decryptApiKey(provider.apiKeyEncrypted);
+      const sandboxKey = sandboxKeyValue.startsWith("sandbox_") ? sandboxKeyValue : "sandbox_" + sandboxKeyValue;
+
+      form.append(
+        "imageFile",
+        new Blob([new Uint8Array(original.data)], { type: original.contentType }),
+        original.fileName || "product.webp",
+      );
+      form.append("referenceBox", "originalImage");
+      form.append("removeBackground", "false");
+      form.append("describeAnyChange.mode", "ai.auto");
+      form.append(
+        "describeAnyChange.prompt",
+        prompt +
+          " Preserve the exact identity, silhouette, proportions, material, craftsmanship, colors, patterns, labels and fine details of the original product. Do not invent, replace or distort the product.",
+      );
+      form.append("lighting.mode", "ai.preserve-hue-and-saturation");
+      form.append("maxWidth", String(maxWidth));
+      form.append("maxHeight", String(maxHeight));
+      form.append("export.format", "png");
+      form.append("padding", "0.08");
     } else {
       form.append("model", provider.model);
       form.append("prompt", prompt);
@@ -159,9 +186,20 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       form.append("image", new Blob([new Uint8Array(original.data)], { type: original.contentType }), original.fileName || "product.webp");
     }
 
+    const apiKey = decryptApiKey(provider.apiKeyEncrypted);
+    const requestHeaders: Record<string, string> =
+      provider.protocol === "PHOTOROOM_IMAGE_EDIT"
+        ? {
+            "x-api-key": apiKey.startsWith("sandbox_") ? apiKey : "sandbox_" + apiKey,
+            Accept: "image/png, image/jpeg, application/json",
+          }
+        : provider.protocol === "CLOUDFLARE_WORKERS_AI"
+          ? { Authorization: "Bearer " + apiKey }
+          : { Authorization: "Bearer " + apiKey };
+
     const upstream = await fetch(providerEndpoint(provider.baseUrl, provider.generatePath), {
       method: "POST",
-      headers: { Authorization: "Bearer " + decryptApiKey(provider.apiKeyEncrypted) },
+      headers: requestHeaders,
       body: form,
       cache: "no-store",
       redirect: "error",
@@ -169,6 +207,16 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     });
     if (!upstream.ok) {
       const detail = await upstream.text().catch(() => "");
+      if (provider.protocol === "PHOTOROOM_IMAGE_EDIT") {
+        const shortDetail = detail.slice(0, 700).replace(/\\s+/g, " ").trim();
+        if (upstream.status === 401 || upstream.status === 403) {
+          throw new Error("Photoroom کلید Sandbox را نپذیرفت. مطمئن شوید API Key از داشبورد API Photoroom است و سایت آن را با پیشوند sandbox_ ارسال می‌کند. " + shortDetail);
+        }
+        if (upstream.status === 402 || upstream.status === 429) {
+          throw new Error("سهمیه رایگان Photoroom Sandbox تمام شده یا محدودیت درخواست فعال است. سقف مستندشده ۱۰۰ درخواست در روز و ۱۰۰۰ درخواست در ماه است. " + shortDetail);
+        }
+        throw new Error("Photoroom Image Editing با HTTP " + upstream.status + " پاسخ داد. " + shortDetail);
+      }
       const payload = detail ? (() => { try { return JSON.parse(detail) as { errors?: Array<{ code?: number; message?: string }> }; } catch { return null; } })() : null;
       const authCode = payload?.errors?.find((item) => item.code === 10000 || item.code === 9106)?.code;
       if (authCode === 10000) {
