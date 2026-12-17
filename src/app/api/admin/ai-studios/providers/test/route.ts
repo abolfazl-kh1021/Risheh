@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { db } from "@/lib/db";
+import { readStudioBinaryBuffer, uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
 import { getCurrentUser } from "@/lib/session";
 import {
   decryptApiKey,
@@ -10,7 +13,7 @@ import {
 } from "@/lib/ai-studios/provider";
 
 export const runtime = "nodejs";
-export const maxDuration = 30;
+export const maxDuration = 60;
 
 type CloudflareEnvelope = {
   success?: boolean;
@@ -175,66 +178,193 @@ export async function POST(req: NextRequest) {
       new URL(provider.baseUrl).hostname.toLowerCase() === "image-api.photoroom.com";
 
     if (isPhotoroomImageEdit) {
-      // Always force the documented sandbox prefix for this demo so a
-      // production key cannot accidentally incur paid image-edit charges.
-      const sandboxKey = key.startsWith("sandbox_") ? key : "sandbox_" + key;
-      const response = await fetch(providerEndpoint(provider.baseUrl, "/v2/account"), {
-        method: "GET",
-        headers: {
-          "x-api-key": sandboxKey,
-          Accept: "application/json",
+      // Sandbox /v2/account can return HTTP 400 for valid sandbox credentials,
+      // so it is not a reliable auth test. Test the actual supported operation
+      // against one already-queued source image and save that result as the
+      // real preview, avoiding an extra throwaway API call.
+      const asset = await db.imageStudioAsset.findFirst({
+        where: {
+          status: { in: ["QUEUED", "FAILED"] },
+          originalFileId: { not: null },
+          processedFileId: null,
         },
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.timeout(12000),
+        include: {
+          artwork: { select: { title: true } },
+        },
+        orderBy: { createdAt: "desc" },
       });
-      const raw = await response.text().catch(() => "");
-      const account = raw ? (() => {
-        try {
-          return JSON.parse(raw) as {
-            images?: { available?: number; subscription?: number };
-            credits?: { available?: number; subscription?: number };
-            plan?: string;
-            error?: string;
-            message?: string;
-          };
-        } catch {
-          return null;
-        }
-      })() : null;
 
-      if (!response.ok) {
-        const detail = account?.error || account?.message || raw.slice(0, 400).replace(/\s+/g, " ").trim();
-        const message = response.status === 401 || response.status === 403
-          ? "Photoroom کلید API را نپذیرفت (HTTP " + response.status + "). کلید خام حساب را وارد کنید؛ سایت خودش پیشوند sandbox_ را برای تست رایگان اضافه می‌کند. مطمئن شوید کلید از داشبورد API Photoroom گرفته شده، نه رمز ورود حساب."
-          : response.status === 402 || response.status === 429
-            ? "سهمیه یا محدودیت درخواست Photoroom Sandbox در دسترس نیست (HTTP " + response.status + "). سقف Sandbox برابر ۱۰۰ درخواست در روز و ۱۰۰۰ درخواست در ماه است. " + detail
-            : "Photoroom با HTTP " + response.status + " پاسخ داد. " + detail;
-        return await saveResult(false, message, response.status);
-      }
-
-      if (!account || (!account.images && !account.credits && !account.plan)) {
-        return await saveResult(
-          false,
-          "Photoroom پاسخ موفق HTTP داد، اما ساختار حساب قابل تشخیص نیست. پاسخ API با مستندات /v2/account مطابقت ندارد.",
-          response.status,
+      if (!asset?.originalFileId) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "برای تست واقعی Photoroom ابتدا یک تصویر محصول را در استودیو بارگذاری کن تا در صف پردازش قرار بگیرد. Sandbox با درخواست واقعی ویرایش تصویر تست می‌شود، نه با /v2/account.",
+          },
+          { status: 409, headers: { "Cache-Control": "no-store" } },
         );
       }
 
-      const available = account.credits?.available ?? account.images?.available;
-      const subscription = account.credits?.subscription ?? account.images?.subscription;
-      const usageText = typeof available === "number"
-        ? " اعتبار/تصویر باقی‌مانده: " + available + (typeof subscription === "number" ? " از " + subscription : "") + "."
-        : "";
-      return await saveResult(
-        true,
-        "اتصال به Photoroom Sandbox موفق است. API Key پذیرفته شد و حساب قابل دسترسی است." +
-          usageText +
-          " تست اتصال سهمیه را بررسی کرد؛ برای تست واقعی تولید، یک تصویر صف‌شده را با دکمه «پردازش با API تنظیم‌شده» اجرا کنید. خروجی Sandbox واترمارک دارد.",
-        response.status,
-      );
-    }
+      const claimed = await db.imageStudioAsset.updateMany({
+        where: {
+          id: asset.id,
+          status: { in: ["QUEUED", "FAILED"] },
+          processedFileId: null,
+        },
+        data: {
+          status: "PROCESSING",
+          errorMessage: null,
+          processingAttempts: { increment: 1 },
+        },
+      });
+      if (claimed.count !== 1) {
+        return NextResponse.json(
+          { ok: false, error: "این تصویر هم‌زمان در حال پردازش است. صف را تازه‌سازی کن." },
+          { status: 409 },
+        );
+      }
 
+      let uploadedPathname: string | null = null;
+      try {
+        const original = await db.studioBinaryAsset.findUnique({
+          where: { id: asset.originalFileId },
+        });
+        if (!original) throw new Error("فایل اصلی تصویر در فضای خصوصی ریشه پیدا نشد.");
+        const originalBytes = await readStudioBinaryBuffer(original);
+        if (!originalBytes.length || originalBytes.length > 20 * 1024 * 1024) {
+          throw new Error("حجم تصویر آزمایشی معتبر نیست یا از ۲۰ مگابایت بیشتر است.");
+        }
+        const originalType = (original.contentType || "").toLowerCase();
+        if (!["image/jpeg", "image/png", "image/webp"].includes(originalType)) {
+          throw new Error("فرمت تصویر آزمایشی باید PNG، JPEG یا WebP باشد.");
+        }
+
+        const form = new FormData();
+        form.append(
+          "imageFile",
+          new Blob([new Uint8Array(originalBytes)], { type: originalType }),
+          original.fileName || "risheh-product-test.webp",
+        );
+        form.append("removeBackground", "false");
+        form.append("referenceBox", "originalImage");
+        form.append("editWithAI.mode", "ai.auto");
+        form.append(
+          "editWithAI.prompt",
+          "Create a clean, premium product catalogue photo. Preserve the exact identity, silhouette, proportions, craftsmanship, material, colors, patterns, labels and all fine details of the original product. Replace only the surrounding background with a simple elegant neutral studio setting and soft natural lighting. Do not invent, replace, add or distort any part of the product. Do not add text, logos or props.",
+        );
+
+        const sandboxKey = key.startsWith("sandbox_") ? key : "sandbox_" + key;
+        const response = await fetch(providerEndpoint(provider.baseUrl, "/v2/edit"), {
+          method: "POST",
+          headers: {
+            "x-api-key": sandboxKey,
+            Accept: "image/png, image/jpeg, application/json",
+          },
+          body: form,
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.timeout(50000),
+        });
+
+        if (!response.ok) {
+          const raw = await response.text().catch(() => "");
+          let detail = raw.slice(0, 700).replace(/\\s+/g, " ").trim();
+          try {
+            const payload = JSON.parse(raw) as {
+              error?: string | { message?: string; details?: unknown };
+              message?: string;
+              errors?: Array<{ message?: string }>;
+            };
+            detail =
+              (typeof payload.error === "string" ? payload.error : payload.error?.message) ||
+              payload.message ||
+              payload.errors?.map((item) => item.message).filter(Boolean).join("; ") ||
+              JSON.stringify(payload.error ?? payload.errors ?? payload).slice(0, 700);
+          } catch {
+            // Keep bounded raw text for non-JSON responses.
+          }
+          if (response.status === 401 || response.status === 403) {
+            throw new Error("Photoroom کلید Sandbox را نپذیرفت. کلید باید از API Dashboard همان Space گرفته شده باشد؛ پیشوند sandbox_ فقط یک‌بار ارسال می‌شود. " + detail);
+          }
+          if (response.status === 402 || response.status === 429) {
+            throw new Error("سهمیه یا محدودیت درخواست Photoroom Sandbox فعال شده است. سقف مستندشده ۱۰۰ درخواست در روز و ۱۰۰۰ درخواست در ماه است. " + detail);
+          }
+          throw new Error("درخواست واقعی ویرایش تصویر در Photoroom با HTTP " + response.status + " شکست خورد. " + detail);
+        }
+
+        const contentType = (response.headers.get("content-type") || "").split(";")[0].toLowerCase();
+        if (!contentType.startsWith("image/")) {
+          const raw = await response.text().catch(() => "");
+          throw new Error("Photoroom پاسخ موفق داد اما فایل تصویری برنگرداند. Content-Type: " + (contentType || "نامشخص") + "؛ " + raw.slice(0, 350));
+        }
+
+        const resultBytes = Buffer.from(await response.arrayBuffer());
+        if (!resultBytes.length || resultBytes.length > 20 * 1024 * 1024) {
+          throw new Error("حجم خروجی آزمایشی Photoroom معتبر نیست یا از ۲۰ مگابایت بیشتر است.");
+        }
+
+        const normalized = await sharp(resultBytes, { failOn: "error", limitInputPixels: 40000 * 40000 })
+          .rotate()
+          .resize(4096, 4096, { fit: "inside", withoutEnlargement: true })
+          .webp({ quality: 95, effort: 5 })
+          .toBuffer();
+        if (!normalized.length || normalized.length > 20 * 1024 * 1024) {
+          throw new Error("حجم تصویر نهایی پس از تبدیل معتبر نیست.");
+        }
+
+        const fileId = randomUUID();
+        const stored = await uploadStudioBinary(
+          fileId,
+          "image-studio",
+          asset.id + "-photoroom-test.webp",
+          "image/webp",
+          normalized,
+        );
+        uploadedPathname = stored.blobPathname;
+
+        await db.$transaction(async (tx) => {
+          await tx.studioBinaryAsset.create({
+            data: {
+              id: fileId,
+              contentType: "image/webp",
+              fileName: asset.id + "-photoroom-test.webp",
+              byteSize: stored.byteSize,
+              data: null,
+              blobPathname: stored.blobPathname,
+            },
+          });
+          await tx.imageStudioAsset.update({
+            where: { id: asset.id },
+            data: {
+              processedFileId: fileId,
+              processedFilePath: "/api/image-studio/assets/" + asset.id + "/image?variant=processed",
+              processedBytes: normalized.length,
+              status: "READY_FOR_REVIEW",
+              selectedVariant: "PROCESSED",
+              errorMessage: null,
+            },
+          });
+        });
+        uploadedPathname = null;
+
+        const message =
+          "تست واقعی Photoroom Sandbox موفق شد: کلید پذیرفته شد، تصویر محصول پردازش شد و خروجی واترمارک‌دار برای بازبینی در صف استودیو ذخیره شد." +
+          (asset.artwork?.title ? " محصول: " + asset.artwork.title + "." : "") +
+          " این تست همان تصویر صف‌شده را پردازش کرد؛ برای تولید این خروجی درخواست آزمایشی جداگانه‌ای مصرف نشد.";
+        return await saveResult(true, message, response.status);
+      } catch (error) {
+        if (uploadedPathname) {
+          await deleteStudioBinaryBlob({ blobPathname: uploadedPathname }).catch((cleanupError) => {
+            console.error("[image-studio] Photoroom test blob cleanup failed:", cleanupError);
+          });
+        }
+        const message = error instanceof Error ? error.message : "تست واقعی Photoroom ناموفق بود.";
+        await db.imageStudioAsset.update({
+          where: { id: asset.id },
+          data: { status: "FAILED", errorMessage: message.slice(0, 1000) },
+        }).catch(() => undefined);
+        return await saveResult(false, message, 502);
+      }
+    }
     const isCloudflareWorkersAI =
       provider.protocol === "CLOUDFLARE_WORKERS_AI" ||
       new URL(provider.baseUrl).hostname.toLowerCase() === "api.cloudflare.com";
