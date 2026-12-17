@@ -190,7 +190,7 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
           <div className="md:col-span-2 rounded-xl bg-surface-container-low px-3 py-2.5 text-[10px] leading-5 text-on-surface-variant">
             {studio === "IMAGE"
               ? (form.protocol === "CLOUDFLARE_WORKERS_AI" || /api\.cloudflare\.com/i.test(form.baseUrl)
-                  ? "Cloudflare Workers AI: آدرس پایه Account یا URL کامل اجرای مدل را وارد کنید؛ هنگام ذخیره، آدرس و مسیرها خودکار استاندارد می‌شوند. تست اتصال، Schema مدل را با GET بررسی می‌کند. پردازش تصویر با multipart و فیلد input_image_0 انجام می‌شود و خروجی result.image خوانده خواهد شد. توکن باید مجوز Workers AI داشته باشد، نه فقط AI Gateway."
+                  ? "Cloudflare Workers AI: آدرس پایه Account یا URL کامل اجرای مدل را وارد کنید؛ هنگام ذخیره، آدرس و مسیرها خودکار استاندارد می‌شوند. برای API Token از Workers AI → Use REST API → Create a Workers AI API Token استفاده کنید یا مجوزهای Account → Workers AI → Read و Workers AI → Edit را فعال کنید. توکن AI Gateway به‌تنهایی کافی نیست؛ خطای 10000 یعنی مجوز یا Account token درست نیست. تست اتصال، Schema مدل را بررسی می‌کند و پردازش تصویر با multipart انجام می‌شود."
                   : "قرارداد تصویر: API باید OpenAI Images Edit-compatible باشد؛ درخواست multipart با فیلدهای image، model و prompt می‌گیرد و تصویر را به‌صورت data[0].b64_json، data[0].url یا image/* برمی‌گرداند.")
               : "قرارداد سه‌بعدی: API باید درخواست JSON شامل model، image_base64، image_mime_type و output_format=glb را بپذیرد و فایل GLB را مستقیم یا در فیلد glb_base64 / model_base64 / model_url برگرداند."}
           </div>
