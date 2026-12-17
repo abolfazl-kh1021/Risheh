@@ -52,7 +52,7 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; message: string; previewUrl?: string } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -171,7 +171,11 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
         lastTestStatus: "SUCCESS",
         lastTestMessage: json.message,
       }));
-      setResult({ ok: true, message: json.message || "اتصال برقرار است." });
+      setResult({
+        ok: true,
+        message: json.message || "اتصال برقرار است.",
+        previewUrl: typeof json.processedUrl === "string" ? json.processedUrl : undefined,
+      });
     } catch (error) {
       setSaved((current) => ({ ...current, lastTestStatus: "FAILED" }));
       setResult({ ok: false, message: error instanceof Error ? error.message : "ارتباط با API برقرار نشد." });
@@ -239,7 +243,7 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
           <div className="md:col-span-2 rounded-xl bg-surface-container-low px-3 py-2.5 text-[10px] leading-5 text-on-surface-variant">
             {studio === "IMAGE"
               ? (form.protocol === "PHOTOROOM_IMAGE_EDIT" || /image-api\.photoroom\.com/i.test(form.baseUrl)
-                  ? "Photoroom Image Editing API v2: آدرس و مسیرها هنگام ذخیره خودکار تنظیم می‌شوند. کلید در سمت سرور با پیشوند sandbox_ استفاده می‌شود؛ Sandbox تا ۱۰۰۰ درخواست ماهانه و حداکثر ۱۰۰ درخواست روزانه رایگان دارد و روی خروجی واترمارک می‌گذارد. تست اتصال، حساب و اعتبار باقی‌مانده را بررسی می‌کند؛ برای تست واقعی، یک تصویر صف‌شده را پردازش کنید تا خروجی همین‌جا نمایش داده شود. فایل خروجی در فضای خصوصی ریشه ذخیره می‌شود."
+                  ? "Photoroom Image Editing API v2: آدرس و مسیرها هنگام ذخیره خودکار تنظیم می‌شوند. کلید در سمت سرور با پیشوند sandbox_ استفاده می‌شود؛ Sandbox تا ۱۰۰۰ درخواست ماهانه و حداکثر ۱۰۰ درخواست روزانه رایگان دارد و روی خروجی واترمارک می‌گذارد. دکمه تست، یک تصویر صف‌شده را واقعاً با Photoroom ویرایش می‌کند؛ بنابراین هم کلید و هم تولید تصویر بررسی می‌شود و همان خروجی برای بازبینی ذخیره خواهد شد. تست Sandbox از /v2/account استفاده نمی‌کند، چون این مسیر برای بعضی Sandbox Keyها پاسخ ۴۰۰ می‌دهد. هر تست موفق یک درخواست از سهمیه Sandbox مصرف می‌کند."
                   : form.protocol === "CLOUDFLARE_WORKERS_AI" || /api\.cloudflare\.com/i.test(form.baseUrl)
                     ? "Cloudflare Workers AI: آدرس پایه Account یا URL کامل اجرای مدل را وارد کنید؛ هنگام ذخیره، آدرس و مسیرها خودکار استاندارد می‌شوند. برای API Token از Workers AI → Use REST API → Create a Workers AI API Token استفاده کنید یا مجوزهای Account → Workers AI → Read و Workers AI → Edit را فعال کنید. توکن AI Gateway به‌تنهایی کافی نیست؛ تست اتصال، Schema مدل را بررسی می‌کند."
                     : "قرارداد تصویر: API باید OpenAI Images Edit-compatible باشد؛ درخواست multipart با فیلدهای image، model و prompt می‌گیرد و تصویر را به‌صورت data[0].b64_json، data[0].url یا image/* برمی‌گرداند.")
@@ -252,7 +256,7 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
             </button>
             <button type="button" disabled={testing || !saved.hasApiKey || saved.protocol !== form.protocol || !form.baseUrl.trim()} onClick={() => void test()} className="inline-flex items-center gap-2 rounded-xl border border-secondary/40 bg-secondary/5 px-4 py-2.5 text-xs font-bold text-secondary hover:bg-secondary/10 disabled:opacity-50">
               <MSymbol name="wifi_tethering" size={16} />
-              {testing ? "در حال تست…" : "تست اتصال API"}
+              {testing ? "در حال ویرایش عکس آزمایشی…" : form.protocol === "PHOTOROOM_IMAGE_EDIT" ? "تست واقعی API با یک عکس صف‌شده" : "تست اتصال API"}
             </button>
             {saved.lastTestStatus && (
               <span className={"text-[10px] font-bold " + (saved.lastTestStatus === "SUCCESS" ? "text-secondary" : "text-error")}>
@@ -261,9 +265,22 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
             )}
           </div>
           {result && (
-            <p role="status" className={"md:col-span-2 rounded-xl px-3 py-2.5 text-xs leading-5 " + (result.ok ? "bg-secondary/10 text-secondary" : "bg-error-container/60 text-on-error-container")}>
-              {result.message}
-            </p>
+            <div className="md:col-span-2 space-y-3">
+              <p role="status" className={"rounded-xl px-3 py-2.5 text-xs leading-5 " + (result.ok ? "bg-secondary/10 text-secondary" : "bg-error-container/60 text-on-error-container")}>
+                {result.message}
+              </p>
+              {result.previewUrl && (
+                <div className="rounded-xl border border-secondary/30 bg-surface-container-low p-3">
+                  <p className="mb-2 text-xs font-bold text-primary">خروجی واقعی تست Photoroom</p>
+                  <img
+                    src={result.previewUrl}
+                    alt="خروجی آزمایشی Photoroom"
+                    className="mx-auto max-h-[420px] w-auto max-w-full rounded-lg object-contain"
+                  />
+                  <p className="mt-2 text-[10px] text-outline">این خروجی هم‌زمان در صف استودیوی تصاویر هوشمند، آماده بازبینی مدیر است.</p>
+                </div>
+              )}
+            </div>
           )}
           {saved.lastTestMessage && !result && (
             <p className="md:col-span-2 text-[10px] text-outline">نتیجه تست قبلی: {saved.lastTestMessage}</p>
