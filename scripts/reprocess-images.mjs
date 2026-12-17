@@ -52,7 +52,7 @@ for (const dir of DIRS) {
       if (!meta.width || !meta.height) throw new Error("no meta");
       const resized = sharp(buf)
         .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 80 });
+        .webp({ quality: 94, effort: 5 });
       const out = await resized.toBuffer();
       if (ext === ".webp" && out.length < before * (1 - MIN_SAVING)) {
         await writeFile(file, out);
