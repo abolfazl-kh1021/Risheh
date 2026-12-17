@@ -83,7 +83,6 @@ export async function POST(req: NextRequest) {
   }
 
   const testedAt = new Date();
-  const key = decryptApiKey(provider.apiKeyEncrypted);
 
   const saveResult = async (success: boolean, message: string, status: number) => {
     await db.aiStudioProvider.update({
@@ -110,6 +109,7 @@ export async function POST(req: NextRequest) {
   };
 
   try {
+    const key = decryptApiKey(provider.apiKeyEncrypted);
     const isCloudflareWorkersAI =
       provider.protocol === "CLOUDFLARE_WORKERS_AI" ||
       new URL(provider.baseUrl).hostname.toLowerCase() === "api.cloudflare.com";
