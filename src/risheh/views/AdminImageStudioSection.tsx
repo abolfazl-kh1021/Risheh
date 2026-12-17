@@ -31,7 +31,7 @@ export function AdminImageStudioSection({ navigate }: { navigate: (to: string) =
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState("حفظ دقیق شکل، بافت، رنگ، نقش و جزئیات محصول؛ حذف پس‌زمینه مزاحم و قرار دادن محصول روی زمینه خنثی و حرفه‌ای با نور طبیعی و سایه نرم. هیچ نوشته، لوگو یا شیء جدیدی اضافه نشود.");
+  const [prompt, setPrompt] = useState("Preserve the exact product shown in the original image, including its shape, proportions, craftsmanship, materials, colors, patterns, labels and fine details. Remove only the existing background and place the unchanged product in a clean, premium, neutral studio scene with soft natural lighting and a subtle realistic shadow. Do not add, remove, redesign or distort any part of the product. Do not add text, logos, props or extra objects.");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -110,7 +110,7 @@ export function AdminImageStudioSection({ navigate }: { navigate: (to: string) =
       <section className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-3">
         <label className="mb-1.5 block text-[11px] font-bold text-on-surface-variant">دستور پردازش تصویر (Prompt)</label>
         <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={2} className="w-full rounded-xl border border-outline-variant/60 bg-surface-container-lowest px-3 py-2 text-xs text-primary outline-none focus:border-secondary" />
-        <p className="mt-1 text-[10px] text-outline">این دستور برای خروجی همه تصاویر انتخاب‌شده استفاده می‌شود. جزئیات واقعی محصول باید حفظ شوند.</p>
+        <p className="mt-1 text-[10px] text-outline">این دستور برای خروجی تصویر استفاده می‌شود. برای نتیجه بهتر در Photoroom، دستور را به انگلیسی بنویسید و جزئیات واقعی محصول را دقیق مشخص کنید.</p>
       </section>
 
       {loading ? (
