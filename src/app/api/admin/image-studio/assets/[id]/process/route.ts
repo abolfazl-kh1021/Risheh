@@ -180,7 +180,6 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       throw new Error("سرویس تصویر با HTTP " + upstream.status + " پاسخ داد. " + detail.slice(0, 500).replace(/\s+/g, " "));
     }
     const result = await readImageResult(upstream);
-    const result = await readImageResult(upstream);
     const normalized = await sharp(result, { failOn: "error", limitInputPixels: 40000 * 40000 })
       .rotate()
       .resize(4096, 4096, { fit: "inside", withoutEnlargement: true })
