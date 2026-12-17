@@ -14,9 +14,14 @@ export const maxDuration = 30;
 
 type CloudflareEnvelope = {
   success?: boolean;
-  result?: { status?: string; image?: string } | null;
-  errors?: Array<{ code?: number; message?: string }>;
-  messages?: Array<{ code?: number; message?: string }>;
+  result?: {
+    status?: string;
+    image?: string;
+    input?: unknown;
+    output?: unknown;
+  } | null;
+  errors?: Array<{ code?: number; message?: string; error_chain?: Array<{ message?: string }> }>;
+  messages?: Array<{ code?: number; message?: string; error_chain?: Array<{ message?: string }> }>;
 };
 
 async function readJson(response: Response): Promise<CloudflareEnvelope | null> {
