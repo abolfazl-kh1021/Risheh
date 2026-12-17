@@ -494,7 +494,7 @@ model Product3DModel {
   productId        String
   product          Artwork   @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  modelUrl         String?   // legacy GLB storage key; template records leave it null
+  modelUrl         String?   // new records use the internal Risheh GLB route; older records may keep an ImageKit path
   previewUrl       String?   // selected product image
   templateId       String?   // reusable online template identifier
   imageIndex       Int       @default(0)
@@ -512,7 +512,7 @@ model Product3DModel {
   viewerHtml       String?   // generated self-contained 360° viewer page (HTML with embedded GLB)
   viewerHtmlAt     DateTime? // when viewerHtml was generated
 
-  // Real image-to-3D generation. modelUrl stores the private ImageKit GLB path.
+  // New image-to-3D GLB files are stored in StudioBinaryAsset; modelUrl is the internal viewer route.
   modelFileId          String?
   generationProgress   Int       @default(0)
   generationError      String?
