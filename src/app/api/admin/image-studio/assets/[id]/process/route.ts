@@ -4,7 +4,7 @@ import sharp from "sharp";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
-import { uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
+import { readStudioBinaryBuffer, uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
 import {
   assertSafeDownloadUrl,
   decryptApiKey,
@@ -113,6 +113,19 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   }
   if (!original) return NextResponse.json({ ok: false, error: "فایل اصلی تصویر در فضای داخلی ریشه پیدا نشد." }, { status: 404 });
 
+  let originalBytes: Buffer;
+  try {
+    // New private media lives in Vercel Blob; legacy rows may still store
+    // bytes directly in PostgreSQL. Read through the storage adapter so both
+    // formats reach the AI provider as real image bytes.
+    originalBytes = await readStudioBinaryBuffer(original);
+  } catch (error) {
+    return NextResponse.json({
+      ok: false,
+      error: error instanceof Error ? error.message : "خواندن تصویر اصلی از فضای خصوصی ریشه ناموفق بود.",
+    }, { status: 502 });
+  }
+
   const provider = await getAiStudioProvider("IMAGE");
   if (!provider) return NextResponse.json({ ok: false, error: "ابتدا API استودیوی تصویر را در همین پنل تنظیم و ذخیره کنید." }, { status: 409 });
   if (provider.protocol !== "OPENAI_IMAGES_EDIT" && provider.protocol !== "CLOUDFLARE_WORKERS_AI" && provider.protocol !== "PHOTOROOM_IMAGE_EDIT") {
@@ -133,13 +146,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       // FLUX.2 [klein] expects multipart input_image_0 and every reference
       // image must be smaller than 512x512. Keep the original in private storage;
       // create a temporary aspect-preserving model input only for this request.
-      const referenceImage = await sharp(original.data, { failOn: "error", limitInputPixels: 40000 * 40000 })
+      const referenceImage = await sharp(originalBytes, { failOn: "error", limitInputPixels: 40000 * 40000 })
         .rotate()
         .resize(511, 511, { fit: "inside", withoutEnlargement: true })
         .webp({ quality: 90 })
         .toBuffer();
       const referenceMeta = await sharp(referenceImage).metadata();
-      const sourceMeta = await sharp(original.data).metadata();
+      const sourceMeta = await sharp(originalBytes).metadata();
       const sourceWidth = sourceMeta.width || 1024;
       const sourceHeight = sourceMeta.height || 768;
       const scale = Math.min(1, 1536 / Math.max(sourceWidth, sourceHeight));
@@ -155,15 +168,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     } else if (provider.protocol === "PHOTOROOM_IMAGE_EDIT") {
       // Photoroom Image Editing API v2 uses multipart imageFile and returns
       // image bytes directly. Sandbox keys are forced for this demo.
-      const sourceMeta = await sharp(original.data, { failOn: "error", limitInputPixels: 40000 * 40000 }).metadata();
+      const sourceMeta = await sharp(originalBytes, { failOn: "error", limitInputPixels: 40000 * 40000 }).metadata();
       const maxWidth = Math.min(5000, Math.max(256, sourceMeta.width || 2000));
       const maxHeight = Math.min(5000, Math.max(256, sourceMeta.height || 2000));
-      const sandboxKeyValue = decryptApiKey(provider.apiKeyEncrypted);
-      const sandboxKey = sandboxKeyValue.startsWith("sandbox_") ? sandboxKeyValue : "sandbox_" + sandboxKeyValue;
 
       form.append(
         "imageFile",
-        new Blob([new Uint8Array(original.data)], { type: original.contentType }),
+        new Blob([new Uint8Array(originalBytes)], { type: original.contentType }),
         original.fileName || "product.webp",
       );
       form.append("referenceBox", "originalImage");
@@ -183,7 +194,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       form.append("model", provider.model);
       form.append("prompt", prompt);
       form.append("response_format", "b64_json");
-      form.append("image", new Blob([new Uint8Array(original.data)], { type: original.contentType }), original.fileName || "product.webp");
+      form.append("image", new Blob([new Uint8Array(originalBytes)], { type: original.contentType }), original.fileName || "product.webp");
     }
 
     const apiKey = decryptApiKey(provider.apiKeyEncrypted);
