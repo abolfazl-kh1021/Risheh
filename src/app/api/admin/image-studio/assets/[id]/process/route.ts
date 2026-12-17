@@ -219,7 +219,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (!upstream.ok) {
       const detail = await upstream.text().catch(() => "");
       if (provider.protocol === "PHOTOROOM_IMAGE_EDIT") {
-        const shortDetail = detail.slice(0, 700).replace(/\\s+/g, " ").trim();
+        const shortDetail = detail.slice(0, 700).replace(/\s+/g, " ").trim();
         if (upstream.status === 401 || upstream.status === 403) {
           throw new Error("Photoroom کلید Sandbox را نپذیرفت. مطمئن شوید API Key از داشبورد API Photoroom است و سایت آن را با پیشوند sandbox_ ارسال می‌کند. " + shortDetail);
         }
