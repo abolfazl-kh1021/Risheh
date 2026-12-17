@@ -194,7 +194,7 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
                     شناسنامه هولوگرام‌دار اصل
                   </span>
                 )}
-                {artwork.stock <= 1 && (
+                {artwork.stock === 1 && (
                   <span className="bg-pomegranate text-white text-[11px] font-bold rounded-full px-3 py-1.5 shadow">
                     تک‌نسخه موزه‌ای
                   </span>
@@ -414,9 +414,11 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
             </div>
             <div className="flex items-center gap-2 text-xs text-on-tertiary-fixed-variant bg-tertiary-fixed/40 border border-tertiary-fixed-dim/50 rounded-xl px-3 py-2.5">
               <MSymbol name="inventory_2" size={16} />
-              {artwork.stock <= 1
-                ? "تنها ۱ نسخه منحصر‌به‌فرد از این شاهکار در انبار نگارخانه موجود است."
-                : `${faNum(artwork.stock)} نسخه از این اثر در انبار نگارخانه موجود است.`}
+              {isOutOfStock
+                ? "این اثر در حال حاضر موجود نیست و به پایان رسیده است."
+                : artwork.stock === 1
+                  ? "تنها ۱ نسخه منحصر‌به‌فرد از این شاهکار در انبار نگارخانه موجود است."
+                  : `${faNum(artwork.stock)} نسخه از این اثر در انبار نگارخانه موجود است.`}
             </div>
 
             {/* Guarantees */}

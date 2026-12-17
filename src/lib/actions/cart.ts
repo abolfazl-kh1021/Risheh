@@ -73,7 +73,12 @@ export async function updateCartQuantityAction(
     await db.cartItem.delete({ where: { id: item.id } });
   } else {
     const artwork = await db.artwork.findUnique({ where: { id: item.artworkId } });
-    const max = Math.min(artwork?.stock ?? 1, 10);
+    if (!artwork || artwork.status !== "PUBLISHED" || artwork.stock < 1) {
+      await db.cartItem.delete({ where: { id: item.id } });
+      revalidatePath("/");
+      return { ok: false, error: "این کالا ناموجود شده و از سبد خرید حذف شد." };
+    }
+    const max = Math.min(artwork.stock, 10);
     await db.cartItem.update({ where: { id: item.id }, data: { quantity: Math.min(quantity, max) } });
   }
   revalidatePath("/");

@@ -78,7 +78,7 @@ export function ProductCard({
         >
           <MSymbol name={favorited ? "favorite" : "favorite_border"} size={20} />
         </button>
-        {artwork.stock <= 1 && (
+        {artwork.stock === 1 && (
           <span className="absolute top-3 right-3 bg-pomegranate text-white text-[10px] font-bold rounded-full px-2.5 py-1 shadow">
             تک‌نسخه
           </span>

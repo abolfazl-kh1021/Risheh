@@ -114,6 +114,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
   const provider = await getAiStudioProvider("IMAGE");
   if (!provider) return NextResponse.json({ ok: false, error: "ابتدا API استودیوی تصویر را در همین پنل تنظیم و ذخیره کنید." }, { status: 409 });
   if (provider.protocol !== "OPENAI_IMAGES_EDIT") return NextResponse.json({ ok: false, error: "پروتکل API انتخاب‌شده برای استودیوی تصویر پشتیبانی نمی‌شود." }, { status: 409 });
+  if (provider.lastTestStatus !== "SUCCESS") return NextResponse.json({ ok: false, error: "ابتدا اتصال API استودیوی تصویر را تست کنید؛ سپس پردازش را آغاز کنید." }, { status: 409 });
 
   const prompt = (body?.prompt || DEFAULT_PROMPT).trim().slice(0, 3000);
   try {
