@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { MSymbol } from "@/components/icons";
 
 type Studio = "IMAGE" | "THREE_D";
+type ProviderProtocol = "OPENAI_IMAGES_EDIT" | "CLOUDFLARE_WORKERS_AI" | "PHOTOROOM_IMAGE_EDIT" | "CUSTOM_3D_JSON";
 type ProviderForm = {
   providerName: string;
   baseUrl: string;
@@ -11,10 +12,11 @@ type ProviderForm = {
   apiKey: string;
   testPath: string;
   generatePath: string;
-  protocol: "OPENAI_IMAGES_EDIT" | "CLOUDFLARE_WORKERS_AI" | "CUSTOM_3D_JSON";
+  protocol: ProviderProtocol;
 };
 type SavedState = {
   hasApiKey?: boolean;
+  protocol?: ProviderProtocol;
   lastTestAt?: string | null;
   lastTestStatus?: string | null;
   lastTestMessage?: string | null;
@@ -22,13 +24,13 @@ type SavedState = {
 
 const DEFAULTS: Record<Studio, ProviderForm> = {
   IMAGE: {
-    providerName: "",
-    baseUrl: "",
-    model: "",
+    providerName: "Photoroom Sandbox",
+    baseUrl: "https://image-api.photoroom.com",
+    model: "photoroom-image-edit-v2",
     apiKey: "",
-    testPath: "/v1/models",
-    generatePath: "/v1/images/edits",
-    protocol: "OPENAI_IMAGES_EDIT",
+    testPath: "/v2/account",
+    generatePath: "/v2/edit",
+    protocol: "PHOTOROOM_IMAGE_EDIT",
   },
   THREE_D: {
     providerName: "",
@@ -67,10 +69,17 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
           apiKey: "",
           testPath: provider.testPath || DEFAULTS[studio].testPath,
           generatePath: provider.generatePath || DEFAULTS[studio].generatePath,
-          protocol: provider.protocol === "CLOUDFLARE_WORKERS_AI" ? "CLOUDFLARE_WORKERS_AI" : DEFAULTS[studio].protocol,
+          protocol: provider.protocol === "CLOUDFLARE_WORKERS_AI"
+            ? "CLOUDFLARE_WORKERS_AI"
+            : provider.protocol === "PHOTOROOM_IMAGE_EDIT"
+              ? "PHOTOROOM_IMAGE_EDIT"
+              : studio === "THREE_D"
+                ? "CUSTOM_3D_JSON"
+                : "OPENAI_IMAGES_EDIT",
         });
         setSaved({
           hasApiKey: provider.hasApiKey,
+          protocol: provider.protocol as ProviderProtocol,
           lastTestAt: provider.lastTestedAt,
           lastTestStatus: provider.lastTestStatus,
           lastTestMessage: provider.lastTestMessage,
@@ -82,6 +91,19 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [studio]);
+
+  const usePhotoroomSandbox = () => {
+    setForm({ ...DEFAULTS.IMAGE });
+    setSaved((current) => ({
+      ...current,
+      lastTestStatus: null,
+      lastTestMessage: null,
+    }));
+    setResult({
+      ok: true,
+      message: "تنظیمات Photoroom Sandbox آماده شد. کلید API را وارد و تنظیمات را ذخیره کنید؛ سایت پیشوند sandbox_ را خودکار اضافه می‌کند.",
+    });
+  };
 
   const update = (key: keyof ProviderForm, value: string) => {
     setForm((current) => ({ ...current, [key]: value }));
@@ -99,13 +121,29 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
       });
       const json = await response.json();
       if (!response.ok || !json.ok) throw new Error(json.error || "ذخیره تنظیمات انجام نشد.");
-      setSaved((current) => ({ ...current, hasApiKey: json.provider?.hasApiKey ?? current.hasApiKey }));
+      const savedProtocol: ProviderProtocol =
+        json.provider?.protocol === "CLOUDFLARE_WORKERS_AI"
+          ? "CLOUDFLARE_WORKERS_AI"
+          : json.provider?.protocol === "PHOTOROOM_IMAGE_EDIT"
+            ? "PHOTOROOM_IMAGE_EDIT"
+            : studio === "THREE_D"
+              ? "CUSTOM_3D_JSON"
+              : "OPENAI_IMAGES_EDIT";
+      setSaved((current) => ({
+        ...current,
+        hasApiKey: json.provider?.hasApiKey ?? current.hasApiKey,
+        protocol: savedProtocol,
+        lastTestStatus: null,
+        lastTestMessage: null,
+      }));
       setForm((current) => ({
         ...current,
+        providerName: json.provider?.providerName || current.providerName,
+        model: json.provider?.model || current.model,
         baseUrl: json.provider?.baseUrl || current.baseUrl,
         testPath: json.provider?.testPath || current.testPath,
         generatePath: json.provider?.generatePath || current.generatePath,
-        protocol: json.provider?.protocol === "CLOUDFLARE_WORKERS_AI" ? "CLOUDFLARE_WORKERS_AI" : DEFAULTS[studio].protocol,
+        protocol: savedProtocol,
         apiKey: "",
       }));
       setResult({ ok: true, message: "تنظیمات ذخیره شد. کلید API به‌صورت رمزنگاری‌شده نگه‌داری می‌شود." });
@@ -154,9 +192,16 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
             کلید در پایگاه‌داده رمزنگاری می‌شود و هرگز به مرورگر بازگردانده نمی‌شود. برای تغییر سرویس، آدرس و کلید جدید را ذخیره و دوباره تست کنید.
           </p>
         </div>
-        <span className={"rounded-full px-2.5 py-1 text-[10px] font-bold " + (saved.hasApiKey ? "bg-secondary/10 text-secondary" : "bg-tertiary-fixed text-on-tertiary-fixed")}>
-          {saved.hasApiKey ? "کلید ذخیره شده" : "API تنظیم نشده"}
-        </span>
+        <div className="flex items-center gap-2">
+          {studio === "IMAGE" && (
+            <button type="button" onClick={usePhotoroomSandbox} className="rounded-full border border-secondary/40 bg-secondary/5 px-3 py-1.5 text-[10px] font-bold text-secondary hover:bg-secondary/10">
+              استفاده از Photoroom Sandbox
+            </button>
+          )}
+          <span className={"rounded-full px-2.5 py-1 text-[10px] font-bold " + (saved.hasApiKey && saved.protocol === form.protocol ? "bg-secondary/10 text-secondary" : "bg-tertiary-fixed text-on-tertiary-fixed")}>
+            {saved.hasApiKey && saved.protocol === form.protocol ? "کلید ذخیره شده" : "API تنظیم نشده"}
+          </span>
+        </div>
       </div>
 
       {loading ? (
@@ -177,7 +222,11 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
           </label>
           <label className="md:col-span-2">
             <span className={labelClass}>API Key</span>
-            <input dir="ltr" type="password" autoComplete="new-password" className={inputClass + " text-left"} value={form.apiKey} onChange={(e) => update("apiKey", e.target.value)} placeholder={saved.hasApiKey ? "برای حفظ کلید فعلی خالی بگذارید؛ برای تعویض کلید جدید وارد کنید" : "فقط خود API Token را وارد کنید؛ Bearer را ننویسید"} />
+            <input dir="ltr" type="password" autoComplete="new-password" className={inputClass + " text-left"} value={form.apiKey} onChange={(e) => update("apiKey", e.target.value)} placeholder={form.protocol === "PHOTOROOM_IMAGE_EDIT"
+              ? "کلید API از داشبورد Photoroom؛ پیشوند sandbox_ خودکار اضافه می‌شود"
+              : saved.hasApiKey && saved.protocol === form.protocol
+                ? "برای حفظ کلید فعلی خالی بگذارید؛ برای تعویض کلید جدید وارد کنید"
+                : "فقط کلید API سرویس را وارد کنید؛ Bearer را ننویسید"} />
           </label>
           <label>
             <span className={labelClass}>مسیر تست اتصال (GET)</span>
@@ -189,17 +238,19 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
           </label>
           <div className="md:col-span-2 rounded-xl bg-surface-container-low px-3 py-2.5 text-[10px] leading-5 text-on-surface-variant">
             {studio === "IMAGE"
-              ? (form.protocol === "CLOUDFLARE_WORKERS_AI" || /api\.cloudflare\.com/i.test(form.baseUrl)
-                  ? "Cloudflare Workers AI: آدرس پایه Account یا URL کامل اجرای مدل را وارد کنید؛ هنگام ذخیره، آدرس و مسیرها خودکار استاندارد می‌شوند. برای API Token از Workers AI → Use REST API → Create a Workers AI API Token استفاده کنید یا مجوزهای Account → Workers AI → Read و Workers AI → Edit را فعال کنید. توکن AI Gateway به‌تنهایی کافی نیست؛ خطای 10000 یعنی مجوز یا Account token درست نیست. تست اتصال، Schema مدل را بررسی می‌کند و پردازش تصویر با multipart انجام می‌شود."
-                  : "قرارداد تصویر: API باید OpenAI Images Edit-compatible باشد؛ درخواست multipart با فیلدهای image، model و prompt می‌گیرد و تصویر را به‌صورت data[0].b64_json، data[0].url یا image/* برمی‌گرداند.")
+              ? (form.protocol === "PHOTOROOM_IMAGE_EDIT" || /image-api\.photoroom\.com/i.test(form.baseUrl)
+                  ? "Photoroom Image Editing API v2: آدرس و مسیرها هنگام ذخیره خودکار تنظیم می‌شوند. کلید در سمت سرور با پیشوند sandbox_ استفاده می‌شود؛ Sandbox تا ۱۰۰۰ درخواست ماهانه و حداکثر ۱۰۰ درخواست روزانه رایگان دارد و روی خروجی واترمارک می‌گذارد. تست اتصال، حساب و اعتبار باقی‌مانده را بررسی می‌کند؛ برای تست واقعی، یک تصویر صف‌شده را پردازش کنید تا خروجی همین‌جا نمایش داده شود. فایل خروجی در فضای خصوصی ریشه ذخیره می‌شود."
+                  : form.protocol === "CLOUDFLARE_WORKERS_AI" || /api\.cloudflare\.com/i.test(form.baseUrl)
+                    ? "Cloudflare Workers AI: آدرس پایه Account یا URL کامل اجرای مدل را وارد کنید؛ هنگام ذخیره، آدرس و مسیرها خودکار استاندارد می‌شوند. برای API Token از Workers AI → Use REST API → Create a Workers AI API Token استفاده کنید یا مجوزهای Account → Workers AI → Read و Workers AI → Edit را فعال کنید. توکن AI Gateway به‌تنهایی کافی نیست؛ تست اتصال، Schema مدل را بررسی می‌کند."
+                    : "قرارداد تصویر: API باید OpenAI Images Edit-compatible باشد؛ درخواست multipart با فیلدهای image، model و prompt می‌گیرد و تصویر را به‌صورت data[0].b64_json، data[0].url یا image/* برمی‌گرداند.")
               : "قرارداد سه‌بعدی: API باید درخواست JSON شامل model، image_base64، image_mime_type و output_format=glb را بپذیرد و فایل GLB را مستقیم یا در فیلد glb_base64 / model_base64 / model_url برگرداند."}
           </div>
           <div className="md:col-span-2 flex flex-wrap items-center gap-2">
-            <button type="button" disabled={saving || !form.baseUrl.trim() || !form.model.trim() || !form.generatePath.trim() || (!saved.hasApiKey && !form.apiKey.trim())} onClick={() => void save()} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-primary hover:bg-primary-container disabled:opacity-50">
+            <button type="button" disabled={saving || !form.baseUrl.trim() || !form.model.trim() || !form.generatePath.trim() || ((!saved.hasApiKey || saved.protocol !== form.protocol) && !form.apiKey.trim())} onClick={() => void save()} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-primary hover:bg-primary-container disabled:opacity-50">
               <MSymbol name="save" size={16} />
               {saving ? "در حال ذخیره…" : "ذخیره تنظیمات API"}
             </button>
-            <button type="button" disabled={testing || !saved.hasApiKey || !form.baseUrl.trim()} onClick={() => void test()} className="inline-flex items-center gap-2 rounded-xl border border-secondary/40 bg-secondary/5 px-4 py-2.5 text-xs font-bold text-secondary hover:bg-secondary/10 disabled:opacity-50">
+            <button type="button" disabled={testing || !saved.hasApiKey || saved.protocol !== form.protocol || !form.baseUrl.trim()} onClick={() => void test()} className="inline-flex items-center gap-2 rounded-xl border border-secondary/40 bg-secondary/5 px-4 py-2.5 text-xs font-bold text-secondary hover:bg-secondary/10 disabled:opacity-50">
               <MSymbol name="wifi_tethering" size={16} />
               {testing ? "در حال تست…" : "تست اتصال API"}
             </button>
