@@ -273,7 +273,7 @@ export async function POST(req: NextRequest) {
 
         if (!response.ok) {
           const raw = await response.text().catch(() => "");
-          let detail = raw.slice(0, 700).replace(/\\s+/g, " ").trim();
+          let detail = raw.slice(0, 700).replace(/\s+/g, " ").trim();
           try {
             const payload = JSON.parse(raw) as {
               error?: string | { message?: string; details?: unknown };
