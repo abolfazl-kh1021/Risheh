@@ -84,8 +84,10 @@ export async function PUT(req: NextRequest) {
     providerEndpoint(baseUrl, generatePath);
 
     const existing = await getAiStudioProvider(studio);
-    const submittedKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
-    const apiKeyEncrypted = submittedKey ? encryptApiKey(submittedKey) : existing?.apiKeyEncrypted;
+    // encryptApiKey strips a pasted "Bearer " / "Authorization: Bearer "
+    // prefix and trims surrounding whitespace before persisting the secret.
+    const submittedKey = typeof body.apiKey === "string" ? body.apiKey : "";
+    const apiKeyEncrypted = submittedKey.trim() ? encryptApiKey(submittedKey) : existing?.apiKeyEncrypted;
     if (!apiKeyEncrypted) {
       return NextResponse.json({ ok: false, error: "کلید API را وارد کنید." }, { status: 400 });
     }
