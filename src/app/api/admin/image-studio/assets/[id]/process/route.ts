@@ -166,30 +166,21 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       form.append("width", String(outputWidth));
       form.append("height", String(outputHeight));
     } else if (provider.protocol === "PHOTOROOM_IMAGE_EDIT") {
-      // Photoroom Image Editing API v2 uses multipart imageFile and returns
-      // image bytes directly. Sandbox keys are forced for this demo.
-      const sourceMeta = await sharp(originalBytes, { failOn: "error", limitInputPixels: 40000 * 40000 }).metadata();
-      const maxWidth = Math.min(5000, Math.max(256, sourceMeta.width || 2000));
-      const maxHeight = Math.min(5000, Math.max(256, sourceMeta.height || 2000));
-
+      // Official Photoroom v2 Image Editing API field names.
+      // Sandbox mode is forced server-side and never exposes the credential.
       form.append(
         "imageFile",
         new Blob([new Uint8Array(originalBytes)], { type: original.contentType }),
         original.fileName || "product.webp",
       );
-      form.append("referenceBox", "originalImage");
       form.append("removeBackground", "false");
-      form.append("describeAnyChange.mode", "ai.auto");
+      form.append("referenceBox", "originalImage");
+      form.append("editWithAI.mode", "ai.auto");
       form.append(
-        "describeAnyChange.prompt",
+        "editWithAI.prompt",
         prompt +
           " Preserve the exact identity, silhouette, proportions, material, craftsmanship, colors, patterns, labels and fine details of the original product. Do not invent, replace or distort the product.",
       );
-      form.append("lighting.mode", "ai.preserve-hue-and-saturation");
-      form.append("maxWidth", String(maxWidth));
-      form.append("maxHeight", String(maxHeight));
-      form.append("export.format", "png");
-      form.append("padding", "0.08");
     } else {
       form.append("model", provider.model);
       form.append("prompt", prompt);
@@ -219,14 +210,31 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (!upstream.ok) {
       const detail = await upstream.text().catch(() => "");
       if (provider.protocol === "PHOTOROOM_IMAGE_EDIT") {
-        const shortDetail = detail.slice(0, 700).replace(/\s+/g, " ").trim();
+        let detailMessage = detail.slice(0, 700).replace(/\\s+/g, " ").trim();
+        try {
+          const parsed = JSON.parse(detail) as {
+            error?: string | { message?: string; details?: unknown };
+            message?: string;
+            errors?: Array<{ message?: string }>;
+          };
+          const nested = typeof parsed.error === "string"
+            ? parsed.error
+            : parsed.error?.message;
+          detailMessage =
+            nested ||
+            parsed.message ||
+            parsed.errors?.map((item) => item.message).filter(Boolean).join("; ") ||
+            JSON.stringify(parsed.error ?? parsed.errors ?? parsed).slice(0, 700);
+        } catch {
+          // Keep the bounded raw response text when Photoroom does not return JSON.
+        }
         if (upstream.status === 401 || upstream.status === 403) {
-          throw new Error("Photoroom کلید Sandbox را نپذیرفت. مطمئن شوید API Key از داشبورد API Photoroom است و سایت آن را با پیشوند sandbox_ ارسال می‌کند. " + shortDetail);
+          throw new Error("Photoroom کلید Sandbox را نپذیرفت. کلید API باید از API Dashboard همان Space گرفته شده باشد و با پیشوند sandbox_ ارسال شود. " + detailMessage);
         }
         if (upstream.status === 402 || upstream.status === 429) {
-          throw new Error("سهمیه رایگان Photoroom Sandbox تمام شده یا محدودیت درخواست فعال است. سقف مستندشده ۱۰۰ درخواست در روز و ۱۰۰۰ درخواست در ماه است. " + shortDetail);
+          throw new Error("سهمیه رایگان Photoroom Sandbox تمام شده یا محدودیت درخواست فعال است. سقف مستندشده ۱۰۰ درخواست در روز و ۱۰۰۰ درخواست در ماه است. " + detailMessage);
         }
-        throw new Error("Photoroom Image Editing با HTTP " + upstream.status + " پاسخ داد. " + shortDetail);
+        throw new Error("Photoroom Image Editing با HTTP " + upstream.status + " پاسخ داد. " + detailMessage);
       }
       const payload = detail ? (() => { try { return JSON.parse(detail) as { errors?: Array<{ code?: number; message?: string }> }; } catch { return null; } })() : null;
       const authCode = payload?.errors?.find((item) => item.code === 10000 || item.code === 9106)?.code;
