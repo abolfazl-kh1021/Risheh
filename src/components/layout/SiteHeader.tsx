@@ -61,13 +61,19 @@ export function SiteHeader({
     };
   }, [userMenu]);
 
-  // Note: navigation-to-anywhere closing is inherently covered by the
-  // outside-click handler above — every navigation requires a click, and any
-  // click outside the menu closes it instantly (the "stuck text" bug fix).
+  // Navigation clears transient search state synchronously, avoiding a stale
+  // query in the header without scheduling a state update from an effect.
+  const navigateTo = (to: string) => {
+    setQ("");
+    setDrawerOpen(false);
+    onNavigate(to);
+  };
 
   const submitSearch = () => {
+    const query = q.trim();
     setDrawerOpen(false);
-    onSearch(q);
+    setQ("");
+    if (query) onSearch(query);
   };
 
   const navItems: Array<{ view: string; label: string }> = [
@@ -98,7 +104,7 @@ export function SiteHeader({
             {user && (
               <>
                 <button
-                  onClick={() => onNavigate("discounts")}
+                  onClick={() => navigateTo("discounts")}
                   className="flex items-center gap-1.5 hover:text-tertiary-fixed-dim transition-colors"
                   aria-label="تخفیف‌ها"
                 >
@@ -109,7 +115,7 @@ export function SiteHeader({
               </>
             )}
             <button
-              onClick={() => onNavigate("favorites")}
+              onClick={() => navigateTo("favorites")}
               className="flex items-center gap-1.5 hover:text-tertiary-fixed-dim transition-colors"
               aria-label="علاقه‌مندی‌ها"
             >
@@ -118,7 +124,7 @@ export function SiteHeader({
             </button>
             <span className="text-[#23534d]">✦</span>
             <button
-              onClick={() => onNavigate("cart")}
+              onClick={() => navigateTo("cart")}
               className="relative flex items-center gap-1.5 hover:text-tertiary-fixed-dim transition-colors"
               aria-label="سبد خرید"
             >
@@ -160,7 +166,7 @@ export function SiteHeader({
                         label="داشبورد من"
                         onClick={() => {
                           setUserMenu(false);
-                          onNavigate(dashboardTarget);
+                          navigateTo(dashboardTarget);
                         }}
                       />
                       {user.role === "ARTISAN" && (
@@ -169,7 +175,7 @@ export function SiteHeader({
                           label="مدیریت آثار من"
                           onClick={() => {
                             setUserMenu(false);
-                            onNavigate("artworks");
+                            navigateTo("artworks");
                           }}
                         />
                       )}
@@ -178,7 +184,7 @@ export function SiteHeader({
                         label="سفارش‌ها و پیگیری"
                         onClick={() => {
                           setUserMenu(false);
-                          onNavigate("orders");
+                          navigateTo("orders");
                         }}
                       />
                       <MenuLink
@@ -186,7 +192,7 @@ export function SiteHeader({
                         label="تخفیف‌ها و کدهای من"
                         onClick={() => {
                           setUserMenu(false);
-                          onNavigate("discounts");
+                          navigateTo("discounts");
                         }}
                       />
                       <MenuLink
@@ -205,7 +211,7 @@ export function SiteHeader({
                         label="ورود | ثبت‌نام"
                         onClick={() => {
                           setUserMenu(false);
-                          onNavigate("login");
+                          navigateTo("login");
                         }}
                       />
                     </>
@@ -231,7 +237,7 @@ export function SiteHeader({
           </button>
 
           <button
-            onClick={() => onNavigate("home")}
+            onClick={() => navigateTo("home")}
             className="flex items-center gap-space-sm sm:gap-space-md shrink-0 group"
             aria-label="ریشه — صفحه اصلی"
           >
@@ -257,7 +263,7 @@ export function SiteHeader({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                onSearch(q);
+                submitSearch();
               }}
               className="relative w-full"
               role="search"
@@ -284,7 +290,7 @@ export function SiteHeader({
             {navItems.map((item) => (
               <div key={item.view} className="relative">
                 <button
-                  onClick={() => onNavigate(item.view)}
+                  onClick={() => navigateTo(item.view)}
                   className={cn(
                     "transition-colors whitespace-nowrap",
                     item.view === "categories" && "flex items-center gap-1",
@@ -309,7 +315,7 @@ export function SiteHeader({
                         key={c.slug}
                         onClick={() => {
                           setCatMenu(false);
-                          onNavigate(`categories/${c.slug}`);
+                          navigateTo(`categories/${c.slug}`);
                         }}
                         className="w-full flex items-center justify-between px-3 py-2 rounded-xl hover:bg-surface-container-high transition-colors text-right"
                       >
@@ -331,7 +337,7 @@ export function SiteHeader({
           role="search"
           onSubmit={(e) => {
             e.preventDefault();
-            onSearch(q);
+            submitSearch();
           }}
           className="md:hidden px-gutter pb-3"
         >
@@ -427,7 +433,7 @@ export function SiteHeader({
             key={item.view}
             onClick={() => {
               setDrawerOpen(false);
-              onNavigate(item.view);
+              navigateTo(item.view);
             }}
             className={cn(
               "flex items-center gap-space-md px-space-md py-3 rounded-xl transition-colors text-right min-h-11",
@@ -446,7 +452,7 @@ export function SiteHeader({
             key={c.slug}
             onClick={() => {
               setDrawerOpen(false);
-              onNavigate(`categories/${c.slug}`);
+              navigateTo(`categories/${c.slug}`);
             }}
             className="flex items-center gap-space-md px-space-md py-2 rounded-xl text-on-surface-variant hover:bg-surface-container-high text-sm text-right"
           >
@@ -462,7 +468,7 @@ export function SiteHeader({
             label="تخفیف‌ها و کدهای هدیه"
             onClick={() => {
               setDrawerOpen(false);
-              onNavigate("discounts");
+              navigateTo("discounts");
             }}
           />
         )}
@@ -471,7 +477,7 @@ export function SiteHeader({
           label="علاقه‌مندی‌ها"
           onClick={() => {
             setDrawerOpen(false);
-            onNavigate("favorites");
+            navigateTo("favorites");
           }}
         />
         <DrawerLink
@@ -479,7 +485,7 @@ export function SiteHeader({
           label="سبد خرید"
           onClick={() => {
             setDrawerOpen(false);
-            onNavigate("cart");
+            navigateTo("cart");
           }}
         />
         {user && (
@@ -488,7 +494,7 @@ export function SiteHeader({
             label="سفارش‌ها و پیگیری"
             onClick={() => {
               setDrawerOpen(false);
-              onNavigate("orders");
+              navigateTo("orders");
             }}
           />
         )}
@@ -497,7 +503,7 @@ export function SiteHeader({
           label="استعلام اصالت"
           onClick={() => {
             setDrawerOpen(false);
-            onNavigate("verify");
+            navigateTo("verify");
           }}
         />
         <DrawerLink
@@ -505,7 +511,7 @@ export function SiteHeader({
           label="نصب اپلیکیشن"
           onClick={() => {
             setDrawerOpen(false);
-            onNavigate("app");
+            navigateTo("app");
           }}
         />
         {user ? (
@@ -515,7 +521,7 @@ export function SiteHeader({
               label="داشبورد من"
               onClick={() => {
                 setDrawerOpen(false);
-                onNavigate(dashboardTarget);
+                navigateTo(dashboardTarget);
               }}
             />
             {user.role === "ARTISAN" && (
@@ -524,7 +530,7 @@ export function SiteHeader({
                 label="مدیریت آثار من"
                 onClick={() => {
                   setDrawerOpen(false);
-                  onNavigate("artworks");
+                  navigateTo("artworks");
                 }}
               />
             )}
@@ -543,7 +549,7 @@ export function SiteHeader({
             label="ورود | ثبت‌نام"
             onClick={() => {
               setDrawerOpen(false);
-              onNavigate("login");
+              navigateTo("login");
             }}
           />
         )}
@@ -554,7 +560,7 @@ export function SiteHeader({
             label="پیشخوان مدیریت"
             onClick={() => {
               setDrawerOpen(false);
-              onNavigate("admin");
+              navigateTo("admin");
             }}
           />
         )}

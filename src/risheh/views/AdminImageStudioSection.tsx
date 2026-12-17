@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { StudioApiSettings } from "@/components/admin/StudioApiSettings";
 import { MSymbol } from "@/components/icons";
 import { useToast } from "@/hooks/use-toast";
 
@@ -24,11 +25,13 @@ function bytes(value: number | null): string {
   return value >= 1024 * 1024 ? (value / (1024 * 1024)).toFixed(1) + " MB" : Math.ceil(value / 1024) + " KB";
 }
 
-export function AdminImageStudioSection() {
+export function AdminImageStudioSection({ navigate }: { navigate: (to: string) => void }) {
   const { toast } = useToast();
   const [assets, setAssets] = useState<ImageAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState("حفظ دقیق شکل، بافت، رنگ، نقش و جزئیات محصول؛ حذف پس‌زمینه مزاحم و قرار دادن محصول روی زمینه خنثی و حرفه‌ای با نور طبیعی و سایه نرم. هیچ نوشته، لوگو یا شیء جدیدی اضافه نشود.");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -49,6 +52,26 @@ export function AdminImageStudioSection() {
     const timer = window.setInterval(() => { void load(); }, 15000);
     return () => window.clearInterval(timer);
   }, [load]);
+
+  const process = async (asset: ImageAsset) => {
+    setProcessingId(asset.id);
+    try {
+      const response = await fetch("/api/admin/image-studio/assets/" + asset.id + "/process", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
+      });
+      const json = await response.json() as { ok: boolean; message?: string; error?: string };
+      if (!response.ok || !json.ok) throw new Error(json.error || "پردازش تصویر ناموفق بود.");
+      toast({ title: "استودیوی تصاویر هوشمند", description: json.message || "خروجی آماده بررسی است." });
+      await load();
+    } catch (error) {
+      toast({ title: "پردازش ناموفق", description: error instanceof Error ? error.message : "خطای نامشخص", variant: "destructive" });
+      await load();
+    } finally {
+      setProcessingId(null);
+    }
+  };
 
   const decide = async (asset: ImageAsset, decision: "APPROVE" | "REJECT", variant: "ORIGINAL" | "PROCESSED") => {
     setBusyId(asset.id);
@@ -82,13 +105,21 @@ export function AdminImageStudioSection() {
         </button>
       </div>
 
+      <StudioApiSettings studio="IMAGE" title="استودیوی تصاویر هوشمند" />
+
+      <section className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-3">
+        <label className="mb-1.5 block text-[11px] font-bold text-on-surface-variant">دستور پردازش تصویر (Prompt)</label>
+        <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={2} className="w-full rounded-xl border border-outline-variant/60 bg-surface-container-lowest px-3 py-2 text-xs text-primary outline-none focus:border-secondary" />
+        <p className="mt-1 text-[10px] text-outline">این دستور برای خروجی همه تصاویر انتخاب‌شده استفاده می‌شود. جزئیات واقعی محصول باید حفظ شوند.</p>
+      </section>
+
       {loading ? (
         <p className="text-sm text-on-surface-variant text-center py-8">در حال دریافت تصاویر…</p>
       ) : assets.length === 0 ? (
         <div className="text-center py-10 text-on-surface-variant">
           <MSymbol name="check_circle" size={34} className="mx-auto mb-2 text-secondary" />
           <p className="text-sm font-bold">تصویر آماده‌ی بررسی وجود ندارد.</p>
-          <p className="text-xs mt-1">تصاویر جدید پس از پردازش Worker در این قسمت قرار می‌گیرند.</p>
+          <p className="text-xs mt-1">تصاویر جدید پس از بارگذاری در این قسمت قرار می‌گیرند و مدیر می‌تواند از API ذخیره‌شده برای تولید خروجی استفاده کند.</p>
         </div>
       ) : (
         <div className="flex flex-col gap-4">
@@ -103,10 +134,15 @@ export function AdminImageStudioSection() {
                 <span className={asset.status === "FAILED" ? "rounded-full px-2.5 py-1 bg-error-container text-on-error-container text-[10px] font-bold" : "rounded-full px-2.5 py-1 bg-tertiary-fixed text-on-tertiary-fixed text-[10px] font-bold"}>
                   {asset.status === "FAILED" ? "پردازش ناموفق" :
                     asset.status === "UPLOADING" ? "در حال بارگذاری" :
-                    asset.status === "QUEUED" ? "در صف برنامه محلی" :
-                    asset.status === "PROCESSING" ? "در حال پردازش روی رایانه" :
+                    asset.status === "QUEUED" ? "در صف پردازش API" :
+                    asset.status === "PROCESSING" ? "در حال پردازش با API" :
                     "در انتظار بررسی مدیر"}
                 </span>
+                {asset.artwork && (
+                  <button onClick={() => navigate("product/" + asset.artwork!.id)} className="rounded-lg border border-secondary/40 bg-secondary/5 px-2.5 py-1.5 text-[10px] font-bold text-secondary">
+                    جزئیات محصول
+                  </button>
+                )}
               </div>
 
               {asset.status === "FAILED" && (
@@ -125,8 +161,13 @@ export function AdminImageStudioSection() {
                   <div className="min-w-0 flex items-center justify-center text-center">
                     <div className="text-xs text-on-surface-variant">
                       {asset.status === "UPLOADING" ? "فروشنده هنوز بارگذاری تصویر را کامل نکرده است." :
-                        asset.status === "QUEUED" ? "تصویر در صف PostgreSQL است. با روشن شدن برنامه محلی ریشه، پردازش شروع می‌شود." :
-                        "برنامه محلی ریشه در حال جداسازی سوژه و ساخت پس‌زمینه است."}
+                        asset.status === "QUEUED" ? "تصویر در فضای داخلی ریشه ذخیره شده است؛ برای شروع، API را تنظیم و دکمه پردازش را بزنید." :
+                        "درخواست تصویر به سرویس هوش مصنوعی ارسال شده است."}
+                      {asset.status === "QUEUED" && (
+                        <button disabled={processingId === asset.id} onClick={() => void process(asset)} className="mt-3 rounded-lg bg-primary px-3 py-2 text-[11px] font-bold text-on-primary disabled:opacity-50">
+                          {processingId === asset.id ? "در حال پردازش…" : "پردازش با API تنظیم‌شده"}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -144,6 +185,9 @@ export function AdminImageStudioSection() {
                     </div>
                   </div>
                   <div className="px-3 pb-3 flex flex-wrap gap-2">
+                    <button disabled={processingId === asset.id} onClick={() => void process(asset)} className="px-3 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold disabled:opacity-50">
+                      {processingId === asset.id ? "در حال پردازش…" : "تلاش مجدد با API"}
+                    </button>
                     <button disabled={busyId === asset.id} onClick={() => void decide(asset, "APPROVE", "ORIGINAL")} className="px-3 py-2 rounded-lg bg-primary text-on-primary text-xs font-bold disabled:opacity-50">
                       تایید تصویر اصلی
                     </button>
@@ -179,7 +223,7 @@ export function AdminImageStudioSection() {
                       رد تصویر
                     </button>
                   </div>
-                  <p className="px-3 pb-3 text-[10px] text-outline">فایل اصلی در فضای خصوصی باقی می‌ماند. تایید یکی از دو نسخه، همان نسخه را برای نمایش عمومی انتخاب می‌کند.</p>
+                  <p className="px-3 pb-3 text-[10px] text-outline">فایل اصلی در فضای خصوصی ریشه باقی می‌ماند. تأیید یکی از دو نسخه، همان نسخه را برای نمایش عمومی انتخاب می‌کند.</p>
                 </>
               )}
             </article>

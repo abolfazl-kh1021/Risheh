@@ -1,17 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import sharp from "sharp";
 import { db } from "@/lib/db";
 import { getCurrentUser, rateLimit } from "@/lib/session";
-import { createImageKitUploadAuth } from "@/lib/image-studio/imagekit";
+import { uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
+export const maxDuration = 30;
 
-const MAX_BYTES = 15 * 1024 * 1024;
-const MIME_EXT: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-};
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024;
+const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
 
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
@@ -22,48 +20,75 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "تعداد بارگذاری‌ها بیش از حد مجاز است." }, { status: 429 });
   }
 
-  let body: { contentType?: string; size?: number };
-  try { body = await req.json(); } catch { return NextResponse.json({ ok: false, error: "درخواست نامعتبر است." }, { status: 400 }); }
-  const contentType = body.contentType || "";
-  const size = Number(body.size);
-  const extension = MIME_EXT[contentType];
-  if (!extension) return NextResponse.json({ ok: false, error: "فقط JPG، PNG و WebP مجاز است." }, { status: 415 });
-  if (!Number.isInteger(size) || size <= 0 || size > MAX_BYTES) {
-    return NextResponse.json({ ok: false, error: "حجم هر تصویر باید حداکثر ۱۵ مگابایت باشد." }, { status: 413 });
+  let form: FormData;
+  try { form = await req.formData(); }
+  catch { return NextResponse.json({ ok: false, error: "فایل ارسالی معتبر نیست." }, { status: 400 }); }
+  const file = form.get("file");
+  if (!(file instanceof File)) return NextResponse.json({ ok: false, error: "فایل تصویر ارسال نشده است." }, { status: 400 });
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+    return NextResponse.json({ ok: false, error: "فقط JPG، PNG و WebP مجاز است." }, { status: 415 });
+  }
+  if (!file.size || file.size > MAX_UPLOAD_BYTES) {
+    return NextResponse.json({ ok: false, error: "حجم تصویر بهینه‌شده باید حداکثر ۴ مگابایت باشد." }, { status: 413 });
   }
 
-  const id = randomUUID();
-  const folder = "/risheh/originals/" + user.id;
-  const fileName = id + "-original." + extension;
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const signatureValid =
+    (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) ||
+    (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) ||
+    (bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP");
+  if (!signatureValid) return NextResponse.json({ ok: false, error: "محتوای فایل با نوع تصویر اعلام‌شده مطابقت ندارد." }, { status: 415 });
+
+  let uploadedPathname: string | null = null;
   try {
-    const auth = createImageKitUploadAuth(600);
-    await db.imageStudioAsset.create({
-      data: {
-        id,
-        uploaderId: user.id,
-        originalFilePath: null,
-        originalFileId: null,
-        processedFilePath: null,
-        processedFileId: null,
-        contentType,
-        originalBytes: size,
-        status: "UPLOADING",
-      },
+    const normalized = await sharp(bytes, { failOn: "error", limitInputPixels: 40000 * 40000 })
+      .rotate()
+      .resize(4096, 4096, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 94, effort: 5 })
+      .toBuffer();
+    if (!normalized.length || normalized.length > MAX_OUTPUT_BYTES) {
+      return NextResponse.json({ ok: false, error: "حجم تصویر پس از بهینه‌سازی هنوز بیش از ۴ مگابایت است؛ تصویر کم‌حجم‌تری انتخاب کنید." }, { status: 413 });
+    }
+
+    const assetId = randomUUID();
+    const fileId = randomUUID();
+    const imagePath = "/api/image-studio/assets/" + assetId + "/image";
+    const dimensions = await sharp(normalized).metadata();
+    const stored = await uploadStudioBinary(fileId, "product-images", assetId + "-original.webp", "image/webp", normalized);
+    uploadedPathname = stored.blobPathname;
+    await db.$transaction(async (tx) => {
+      await tx.studioBinaryAsset.create({
+        data: {
+          id: fileId,
+          contentType: "image/webp",
+          fileName: assetId + "-original.webp",
+          byteSize: stored.byteSize,
+          data: null,
+          blobPathname: stored.blobPathname,
+        },
+      });
+      await tx.imageStudioAsset.create({
+        data: {
+          id: assetId, uploaderId: user.id, originalFileId: fileId,
+          originalFilePath: imagePath + "?variant=original", processedFileId: null,
+          processedFilePath: null, contentType: "image/webp", originalBytes: normalized.length,
+          processedBytes: null, status: "QUEUED", selectedVariant: "ORIGINAL",
+        },
+      });
     });
+
+    uploadedPathname = null;
     return NextResponse.json({
-      ok: true,
-      assetId: id,
-      ...auth,
-      folder,
-      fileName,
-      isPrivateFile: true,
-      uploadUrl: "https://upload.imagekit.io/api/v1/files/upload",
-      imagePath: "/api/image-studio/assets/" + id + "/image",
-      expiresIn: 600,
-    }, { headers: { "Cache-Control": "no-store" } });
+      ok: true, assetId, imagePath, width: dimensions.width, height: dimensions.height,
+      message: "تصویر به‌صورت خصوصی در فضای ذخیره‌سازی ریشه ثبت شد.",
+    }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    await db.imageStudioAsset.deleteMany({ where: { id } }).catch(() => undefined);
-    console.error("[image-studio] could not create ImageKit upload authorization:", error);
-    return NextResponse.json({ ok: false, error: "ساخت مجوز موقت آپلود به ImageKit ناموفق بود؛ تنظیمات را بررسی کنید." }, { status: 503 });
+    if (uploadedPathname) {
+      await deleteStudioBinaryBlob({ blobPathname: uploadedPathname }).catch((cleanupError) => {
+        console.error("[image-studio] private blob cleanup failed:", cleanupError);
+      });
+    }
+    console.error("[image-studio] private image upload failed:", error);
+    return NextResponse.json({ ok: false, error: "ذخیره‌سازی امن تصویر در ریشه ناموفق بود." }, { status: 500 });
   }
 }

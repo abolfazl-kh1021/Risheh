@@ -295,64 +295,48 @@ function ArtworkEditor({
   const [galleryIndex, setGalleryIndex] = useState(0);
   const [uploading, setUploading] = useState(false);
 
-  // Upload directly to ImageKit; Vercel only issues short-lived authentication.
+  // Normalize product photos in the browser so 4K WebP uploads fit the
+  // serverless request limit; the original pixel dimensions are never invented.
   const uploadFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const selected = Array.from(files).slice(0, 8 - form.images.length);
     if (!selected.length) return;
     setUploading(true);
 
+    const optimizeImage = async (file: File): Promise<Blob> => {
+      if (file.size > 25 * 1024 * 1024) throw new Error("حجم فایل اصلی نباید بیشتر از ۲۵ مگابایت باشد.");
+      const bitmap = await createImageBitmap(file);
+      try {
+        const scale = Math.min(1, 4096 / Math.max(bitmap.width, bitmap.height));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("مرورگر امکان بهینه‌سازی تصویر را فراهم نکرد.");
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = "high";
+        context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+        for (const quality of [0.94, 0.9, 0.86, 0.82]) {
+          const output = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
+          if (output && output.size <= 4 * 1024 * 1024) return output;
+        }
+        throw new Error("حجم تصویر پس از فشرده‌سازی هنوز زیاد است؛ تصویر دیگری انتخاب کنید.");
+      } finally {
+        bitmap.close();
+      }
+    };
+
     const uploadOne = async (file: File): Promise<string> => {
-      const authResponse = await fetch("/api/image-studio/uploads", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ contentType: file.type, size: file.size }),
-      });
-      const auth = await authResponse.json() as {
-        ok: boolean;
-        assetId?: string;
-        token?: string;
-        expire?: number;
-        signature?: string;
-        publicKey?: string;
-        folder?: string;
-        fileName?: string;
-        uploadUrl?: string;
-        imagePath?: string;
-        error?: string;
-      };
-      if (!authResponse.ok || !auth.ok || !auth.assetId || !auth.token || !auth.expire || !auth.signature || !auth.publicKey || !auth.folder || !auth.fileName || !auth.uploadUrl || !auth.imagePath) {
-        throw new Error(auth.error || "ساخت مجوز امن آپلود ناموفق بود.");
-      }
-
+      const optimized = await optimizeImage(file);
       const payload = new FormData();
-      payload.append("file", file);
-      payload.append("fileName", auth.fileName);
-      payload.append("publicKey", auth.publicKey);
-      payload.append("token", auth.token);
-      payload.append("expire", String(auth.expire));
-      payload.append("signature", auth.signature);
-      payload.append("folder", auth.folder);
-      payload.append("isPrivateFile", "true");
-      payload.append("useUniqueFileName", "false");
-
-      const uploadResponse = await fetch(auth.uploadUrl, { method: "POST", body: payload });
-      const uploaded = await uploadResponse.json() as { fileId?: string; error?: { message?: string } | string; message?: string };
-      if (!uploadResponse.ok || !uploaded.fileId) {
-        const message = typeof uploaded.error === "string" ? uploaded.error : uploaded.error?.message;
-        throw new Error(message || uploaded.message || "آپلود تصویر در ImageKit ناموفق بود.");
+      payload.append("file", optimized, file.name.replace(/\.[^.]+$/, "") + ".webp");
+      const response = await fetch("/api/image-studio/uploads", { method: "POST", body: payload });
+      const result = await response.json() as { ok: boolean; imagePath?: string; error?: string };
+      if (!response.ok || !result.ok || !result.imagePath) {
+        throw new Error(result.error || "ذخیره‌سازی تصویر در ریشه ناموفق بود.");
       }
-
-      const completeResponse = await fetch("/api/image-studio/uploads/" + auth.assetId + "/complete", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileId: uploaded.fileId }),
-      });
-      const completed = await completeResponse.json() as { ok: boolean; error?: string };
-      if (!completeResponse.ok || !completed.ok) {
-        throw new Error(completed.error || "ثبت تصویر در صف محلی ناموفق بود.");
-      }
-      return auth.imagePath + "?v=" + Date.now();
+      return result.imagePath + "?v=" + Date.now();
     };
 
     try {
@@ -376,8 +360,8 @@ function ArtworkEditor({
         images: [...current.images, ...uploaded].slice(0, 8),
       }));
       toast({
-        title: "تصاویر در صف پردازش محلی قرار گرفتند",
-        description: "عکس اصلی به‌صورت خصوصی ذخیره شد. با روشن بودن برنامه ویندوز ریشه، پردازش روی CPU انجام می‌شود.",
+        title: "تصاویر در فضای داخلی ریشه ذخیره شدند",
+        description: "فایل‌ها به WebP با ضلع بلند حداکثر ۴۰۹۶ پیکسل تبدیل شده‌اند و برای پردازش استودیویی آماده‌اند.",
       });
     } finally {
       setUploading(false);
@@ -417,8 +401,8 @@ function ArtworkEditor({
         <div className="p-5">
           <p className="text-[11px] text-on-surface-variant bg-tertiary-fixed/40 border border-tertiary-fixed-dim/60 rounded-xl p-3 mb-4 leading-relaxed">
             مشخصات اثر را وارد نمایید؛ اثر پس از اعتبارسنجی کارشناس و آزمون‌های آزمایشگاه اصالت به خریداران نمایش
-            داده می‌شود. تصاویر در ImageKit به‌صورت خصوصی ذخیره می‌شوند و پس از اجرای برنامه محلی ریشه روی رایانه مدیر،
-            برای ساخت پس‌زمینه استودیویی پردازش خواهند شد. انتشار تصویر نیازمند تایید مدیر است.
+            داده می‌شود. تصاویر به‌صورت خصوصی در فضای داده ریشه ذخیره می‌شوند و مدیر از طریق API تنظیم‌شده در پنل مدیریت
+            آن‌ها را در استودیوی هوشمند پردازش و تأیید می‌کند. انتشار تصویر نیازمند تأیید مدیر است.
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

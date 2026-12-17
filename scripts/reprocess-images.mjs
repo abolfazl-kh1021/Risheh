@@ -4,7 +4,7 @@
  * Run once:  bun scripts/reprocess-images.mjs
  *
  * - Scans public/assets/img and public/uploads.
- * - WebP files are re-encoded in place with sharp at quality 80 when that
+ * - WebP files are re-encoded in place with sharp at quality 94 when that
  *   saves ≥ 8% of the size (same path → no DB update needed).
  * - PNG/JPG/JPEG files are ALSO re-encoded to an optimized WebP next to the
  *   original and the script prints ready-to-run SQL UPDATE statements so you
@@ -52,7 +52,7 @@ for (const dir of DIRS) {
       if (!meta.width || !meta.height) throw new Error("no meta");
       const resized = sharp(buf)
         .resize({ width: MAX_EDGE, height: MAX_EDGE, fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 80 });
+        .webp({ quality: 94, effort: 5 });
       const out = await resized.toBuffer();
       if (ext === ".webp" && out.length < before * (1 - MIN_SAVING)) {
         await writeFile(file, out);

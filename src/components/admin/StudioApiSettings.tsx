@@ -1,0 +1,215 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { MSymbol } from "@/components/icons";
+
+type Studio = "IMAGE" | "THREE_D";
+type ProviderForm = {
+  providerName: string;
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+  testPath: string;
+  generatePath: string;
+  protocol: "OPENAI_IMAGES_EDIT" | "CUSTOM_3D_JSON";
+};
+type SavedState = {
+  hasApiKey?: boolean;
+  lastTestAt?: string | null;
+  lastTestStatus?: string | null;
+  lastTestMessage?: string | null;
+};
+
+const DEFAULTS: Record<Studio, ProviderForm> = {
+  IMAGE: {
+    providerName: "",
+    baseUrl: "",
+    model: "",
+    apiKey: "",
+    testPath: "/v1/models",
+    generatePath: "/v1/images/edits",
+    protocol: "OPENAI_IMAGES_EDIT",
+  },
+  THREE_D: {
+    providerName: "",
+    baseUrl: "",
+    model: "",
+    apiKey: "",
+    testPath: "/health",
+    generatePath: "/v1/3d/generate",
+    protocol: "CUSTOM_3D_JSON",
+  },
+};
+
+const inputClass = "w-full rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-2.5 text-xs text-primary outline-none focus:border-secondary";
+const labelClass = "mb-1.5 block text-[11px] font-bold text-on-surface-variant";
+
+export function StudioApiSettings({ studio, title }: { studio: Studio; title: string }) {
+  const [form, setForm] = useState<ProviderForm>(DEFAULTS[studio]);
+  const [saved, setSaved] = useState<SavedState>({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/admin/ai-studios/providers?studio=" + studio, { cache: "no-store" })
+      .then(async (response) => {
+        const json = await response.json();
+        if (!response.ok || !json.ok) throw new Error(json.error || "دریافت تنظیمات API ناموفق بود.");
+        if (!alive || !json.provider) return;
+        const provider = json.provider;
+        setForm({
+          providerName: provider.providerName || "",
+          baseUrl: provider.baseUrl || "",
+          model: provider.model || "",
+          apiKey: "",
+          testPath: provider.testPath || DEFAULTS[studio].testPath,
+          generatePath: provider.generatePath || DEFAULTS[studio].generatePath,
+          protocol: DEFAULTS[studio].protocol,
+        });
+        setSaved({
+          hasApiKey: provider.hasApiKey,
+          lastTestAt: provider.lastTestedAt,
+          lastTestStatus: provider.lastTestStatus,
+          lastTestMessage: provider.lastTestMessage,
+        });
+      })
+      .catch((error) => {
+        if (alive) setResult({ ok: false, message: error instanceof Error ? error.message : "خطای دریافت تنظیمات" });
+      })
+      .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+  }, [studio]);
+
+  const update = (key: keyof ProviderForm, value: string) => {
+    setForm((current) => ({ ...current, [key]: value }));
+    setResult(null);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setResult(null);
+    try {
+      const response = await fetch("/api/admin/ai-studios/providers", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studio, ...form }),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.ok) throw new Error(json.error || "ذخیره تنظیمات انجام نشد.");
+      setSaved((current) => ({ ...current, hasApiKey: json.provider?.hasApiKey ?? current.hasApiKey }));
+      setForm((current) => ({ ...current, apiKey: "" }));
+      setResult({ ok: true, message: "تنظیمات ذخیره شد. کلید API به‌صورت رمزنگاری‌شده نگه‌داری می‌شود." });
+    } catch (error) {
+      setResult({ ok: false, message: error instanceof Error ? error.message : "ذخیره تنظیمات ناموفق بود." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const test = async () => {
+    setTesting(true);
+    setResult(null);
+    try {
+      const response = await fetch("/api/admin/ai-studios/providers/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ studio }),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.ok) throw new Error(json.error || "تست اتصال ناموفق بود.");
+      setSaved((current) => ({
+        ...current,
+        lastTestAt: json.testedAt,
+        lastTestStatus: "SUCCESS",
+        lastTestMessage: json.message,
+      }));
+      setResult({ ok: true, message: json.message || "اتصال برقرار است." });
+    } catch (error) {
+      setSaved((current) => ({ ...current, lastTestStatus: "FAILED" }));
+      setResult({ ok: false, message: error instanceof Error ? error.message : "ارتباط با API برقرار نشد." });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <section className="rounded-2xl border border-outline-variant/50 bg-surface-container-lowest p-4 shadow-sm">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="flex items-center gap-2 text-sm font-bold text-primary">
+            <MSymbol name="api" size={18} className="text-secondary" />
+            اتصال API هوش مصنوعی — {title}
+          </h3>
+          <p className="mt-1 text-[10px] leading-5 text-on-surface-variant">
+            کلید در پایگاه‌داده رمزنگاری می‌شود و هرگز به مرورگر بازگردانده نمی‌شود. برای تغییر سرویس، آدرس و کلید جدید را ذخیره و دوباره تست کنید.
+          </p>
+        </div>
+        <span className={"rounded-full px-2.5 py-1 text-[10px] font-bold " + (saved.hasApiKey ? "bg-secondary/10 text-secondary" : "bg-tertiary-fixed text-on-tertiary-fixed")}>
+          {saved.hasApiKey ? "کلید ذخیره شده" : "API تنظیم نشده"}
+        </span>
+      </div>
+
+      {loading ? (
+        <p className="py-5 text-center text-xs text-outline">در حال دریافت تنظیمات…</p>
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <label>
+            <span className={labelClass}>نام سرویس‌دهنده</span>
+            <input className={inputClass} value={form.providerName} onChange={(e) => update("providerName", e.target.value)} placeholder="مثلاً OpenAI-compatible provider" />
+          </label>
+          <label>
+            <span className={labelClass}>نام مدل</span>
+            <input className={inputClass} value={form.model} onChange={(e) => update("model", e.target.value)} placeholder={studio === "IMAGE" ? "نام مدل تولید / ویرایش تصویر" : "نام مدل تولید سه‌بعدی"} />
+          </label>
+          <label className="md:col-span-2">
+            <span className={labelClass}>آدرس پایه API (HTTPS)</span>
+            <input dir="ltr" className={inputClass + " text-left"} value={form.baseUrl} onChange={(e) => update("baseUrl", e.target.value)} placeholder="https://api.example.com" />
+          </label>
+          <label className="md:col-span-2">
+            <span className={labelClass}>API Key</span>
+            <input dir="ltr" type="password" autoComplete="new-password" className={inputClass + " text-left"} value={form.apiKey} onChange={(e) => update("apiKey", e.target.value)} placeholder={saved.hasApiKey ? "برای حفظ کلید فعلی خالی بگذارید؛ برای تعویض کلید جدید وارد کنید" : "کلید API را وارد کنید"} />
+          </label>
+          <label>
+            <span className={labelClass}>مسیر تست اتصال (GET)</span>
+            <input dir="ltr" className={inputClass + " text-left"} value={form.testPath} onChange={(e) => update("testPath", e.target.value)} placeholder="/v1/models" />
+          </label>
+          <label>
+            <span className={labelClass}>مسیر تولید خروجی (POST)</span>
+            <input dir="ltr" className={inputClass + " text-left"} value={form.generatePath} onChange={(e) => update("generatePath", e.target.value)} placeholder={studio === "IMAGE" ? "/v1/images/edits" : "/v1/3d/generate"} />
+          </label>
+          <div className="md:col-span-2 rounded-xl bg-surface-container-low px-3 py-2.5 text-[10px] leading-5 text-on-surface-variant">
+            {studio === "IMAGE"
+              ? "قرارداد تصویر: API باید OpenAI Images Edit-compatible باشد؛ درخواست multipart با فیلدهای image، model و prompt می‌گیرد و تصویر را به‌صورت data[0].b64_json، data[0].url یا image/* برمی‌گرداند."
+              : "قرارداد سه‌بعدی: API باید درخواست JSON شامل model، image_base64، image_mime_type و output_format=glb را بپذیرد و فایل GLB را مستقیم یا در فیلد glb_base64 / model_base64 / model_url برگرداند."}
+          </div>
+          <div className="md:col-span-2 flex flex-wrap items-center gap-2">
+            <button type="button" disabled={saving || !form.baseUrl.trim() || !form.model.trim() || !form.generatePath.trim() || (!saved.hasApiKey && !form.apiKey.trim())} onClick={() => void save()} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-primary hover:bg-primary-container disabled:opacity-50">
+              <MSymbol name="save" size={16} />
+              {saving ? "در حال ذخیره…" : "ذخیره تنظیمات API"}
+            </button>
+            <button type="button" disabled={testing || !saved.hasApiKey || !form.baseUrl.trim()} onClick={() => void test()} className="inline-flex items-center gap-2 rounded-xl border border-secondary/40 bg-secondary/5 px-4 py-2.5 text-xs font-bold text-secondary hover:bg-secondary/10 disabled:opacity-50">
+              <MSymbol name="wifi_tethering" size={16} />
+              {testing ? "در حال تست…" : "تست اتصال API"}
+            </button>
+            {saved.lastTestStatus && (
+              <span className={"text-[10px] font-bold " + (saved.lastTestStatus === "SUCCESS" ? "text-secondary" : "text-error")}>
+                آخرین تست: {saved.lastTestStatus === "SUCCESS" ? "موفق" : "ناموفق"}
+              </span>
+            )}
+          </div>
+          {result && (
+            <p role="status" className={"md:col-span-2 rounded-xl px-3 py-2.5 text-xs leading-5 " + (result.ok ? "bg-secondary/10 text-secondary" : "bg-error-container/60 text-on-error-container")}>
+              {result.message}
+            </p>
+          )}
+          {saved.lastTestMessage && !result && (
+            <p className="md:col-span-2 text-[10px] text-outline">نتیجه تست قبلی: {saved.lastTestMessage}</p>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

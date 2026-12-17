@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/session";
 import { checkProduct3dEligibility } from "@/lib/3d/permissions";
 import { invalidatePublicCatalog } from "@/lib/data";
 import { deleteImageKitFile } from "@/lib/image-studio/imagekit";
+import { deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
 type Action = "approve" | "reject" | "publish" | "unpublish" | "notes" | "retry";
@@ -51,23 +52,10 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   }
 
   if (body.action === "retry") {
-    if (model.status !== "FAILED") {
-      return NextResponse.json({ ok: false, error: "فقط کارهای ناموفق قابل تلاش مجدد هستند." }, { status: 409 });
-    }
-    await db.product3DModel.update({
-      where: { id },
-      data: {
-        status: "PENDING",
-        generationProgress: 0,
-        generationError: null,
-        generationStage: "در انتظار تلاش مجدد",
-        generationAttempts: 0,
-        generationAgentId: null,
-        generationClaimedAt: null,
-        modelUrl: null,
-        modelFileId: null,
-      },
-    });
+    return NextResponse.json({
+      ok: false,
+      error: "صف قدیمی دیگر اجرا نمی‌شود؛ از دکمه «تلاش مجدد» در استودیوی سه‌بعدی برای ارسال مستقیم به API استفاده کنید.",
+    }, { status: 409 });
   } else if (body.action === "approve") {
     if (model.status !== "READY_FOR_REVIEW" || !model.modelUrl || !model.modelFileId) {
       return NextResponse.json({ ok: false, error: "فقط مدل GLB کامل و آمادهٔ بازبینی قابل تأیید است." }, { status: 409 });
@@ -135,10 +123,25 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
     return NextResponse.json({ ok: false, error: "کار فعال یا نسخهٔ تأییدشده را نمی‌توان حذف کرد؛ ابتدا وضعیت آن را تعیین کنید." }, { status: 409 });
   }
   if (model.modelFileId) {
-    try { await deleteImageKitFile(model.modelFileId); }
-    catch (error) {
-      console.error("[3d] ImageKit model delete failed:", error);
-      return NextResponse.json({ ok: false, error: "حذف فایل GLB از ImageKit ناموفق بود؛ نسخه حذف نشد." }, { status: 502 });
+    const stored = await db.studioBinaryAsset.findUnique({
+      where: { id: model.modelFileId },
+      select: { id: true, blobPathname: true },
+    });
+    if (stored) {
+      try {
+        await deleteStudioBinaryBlob(stored);
+      } catch (error) {
+        console.error("[3d] private GLB delete failed:", error);
+        return NextResponse.json({ ok: false, error: "حذف فایل خصوصی سه‌بعدی ناموفق بود؛ نسخه حذف نشد." }, { status: 502 });
+      }
+      await db.studioBinaryAsset.delete({ where: { id: stored.id } });
+    } else if (model.modelUrl) {
+      // Preserve cleanup for legacy ImageKit-backed rows only.
+      try { await deleteImageKitFile(model.modelFileId); }
+      catch (error) {
+        console.error("[3d] legacy ImageKit model delete failed:", error);
+        return NextResponse.json({ ok: false, error: "حذف فایل قدیمی ناموفق بود؛ نسخه حذف نشد." }, { status: 502 });
+      }
     }
   }
   await db.product3DModel.delete({ where: { id } });

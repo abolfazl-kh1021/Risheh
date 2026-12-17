@@ -494,7 +494,7 @@ model Product3DModel {
   productId        String
   product          Artwork   @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  modelUrl         String?   // legacy GLB storage key; template records leave it null
+  modelUrl         String?   // new records use the internal Risheh GLB route; older records may keep an ImageKit path
   previewUrl       String?   // selected product image
   templateId       String?   // reusable online template identifier
   imageIndex       Int       @default(0)
@@ -512,7 +512,7 @@ model Product3DModel {
   viewerHtml       String?   // generated self-contained 360° viewer page (HTML with embedded GLB)
   viewerHtmlAt     DateTime? // when viewerHtml was generated
 
-  // Real image-to-3D generation. modelUrl stores the private ImageKit GLB path.
+  // New image-to-3D GLB files are stored in StudioBinaryAsset; modelUrl is the internal viewer route.
   modelFileId          String?
   generationProgress   Int       @default(0)
   generationError      String?
@@ -702,4 +702,42 @@ model ImageStudioAsset {
   @@index([status, createdAt])
   @@index([status, claimedAt])
   @@map("image_studio_assets")
+}
+
+
+/// Encrypted, administrator-managed API settings for each AI studio.
+model AiStudioProvider {
+  id               String   @id
+  studio           String   @unique // IMAGE | THREE_D
+  providerName     String
+  baseUrl          String
+  model            String
+  apiKeyEncrypted  String
+  testPath         String   @default("/v1/models")
+  generatePath     String
+  protocol         String   @default("OPENAI_IMAGES_EDIT")
+  lastTestedAt     DateTime?
+  lastTestStatus   String?
+  lastTestMessage  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("ai_studio_providers")
+}
+
+/// Binary file storage owned by Risheh. New studio uploads and generated
+/// image/GLB files are stored here instead of ImageKit.
+model StudioBinaryAsset {
+  id          String   @id
+  contentType  String
+  fileName     String
+  byteSize     Int
+  /// Legacy database bytes remain nullable during gradual migration.
+  data         Bytes?
+  /// Private Vercel Blob pathname for all newly uploaded image and GLB files.
+  blobPathname String?  @unique
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("studio_binary_assets")
 }

@@ -1,0 +1,130 @@
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { isIP } from "node:net";
+import { db } from "@/lib/db";
+
+export type AiStudioKind = "IMAGE" | "THREE_D";
+export type AiStudioProtocol = "OPENAI_IMAGES_EDIT" | "CUSTOM_3D_JSON";
+
+type ProviderRecord = {
+  id: string;
+  studio: string;
+  providerName: string;
+  baseUrl: string;
+  model: string;
+  apiKeyEncrypted: string;
+  testPath: string;
+  generatePath: string;
+  protocol: string;
+  lastTestedAt: Date | null;
+  lastTestStatus: string | null;
+  lastTestMessage: string | null;
+};
+
+export function encryptionKey(): Buffer {
+  const secret = process.env.AI_PROVIDER_ENCRYPTION_KEY || process.env.AUTH_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error("برای رمزنگاری کلیدهای API، مقدار AI_PROVIDER_ENCRYPTION_KEY یا AUTH_SECRET با حداقل ۳۲ نویسه لازم است.");
+  }
+  return createHash("sha256").update(secret, "utf8").digest();
+}
+
+export function encryptApiKey(value: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return ["v1", iv.toString("base64url"), tag.toString("base64url"), encrypted.toString("base64url")].join(".");
+}
+
+export function decryptApiKey(value: string): string {
+  const [version, ivText, tagText, encryptedText] = value.split(".");
+  if (version !== "v1" || !ivText || !tagText || !encryptedText) {
+    throw new Error("فرمت کلید رمزنگاری‌شده معتبر نیست.");
+  }
+  const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivText, "base64url"));
+  decipher.setAuthTag(Buffer.from(tagText, "base64url"));
+  return Buffer.concat([
+    decipher.update(Buffer.from(encryptedText, "base64url")),
+    decipher.final(),
+  ]).toString("utf8");
+}
+
+function isPrivateIpv4(host: string): boolean {
+  const parts = host.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return true;
+  const [a, b] = parts;
+  return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+}
+
+function isPrivateIpv6(host: string): boolean {
+  const normalized = host.toLowerCase().replace(/^\[|\]$/g, "");
+  return normalized === "::1" || normalized === "::" ||
+    normalized.startsWith("fc") || normalized.startsWith("fd") ||
+    normalized.startsWith("fe8") || normalized.startsWith("fe9") ||
+    normalized.startsWith("fea") || normalized.startsWith("feb") ||
+    normalized.startsWith("::ffff:127.") || normalized.startsWith("::ffff:10.") ||
+    normalized.startsWith("::ffff:192.168.");
+}
+
+export function assertSafeProviderBaseUrl(value: string): string {
+  let parsed: URL;
+  try { parsed = new URL(value.trim()); }
+  catch { throw new Error("نشانی پایه API معتبر نیست."); }
+  const localHost = parsed.hostname === "localhost" || parsed.hostname.endsWith(".localhost");
+  if (parsed.protocol !== "https:" && !(process.env.NODE_ENV !== "production" && parsed.protocol === "http:" && localHost)) {
+    throw new Error("نشانی API باید HTTPS باشد.");
+  }
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+    throw new Error("نشانی پایه نباید شامل اطلاعات ورود، Query یا Fragment باشد.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (
+    localHost || host.endsWith(".local") || host.endsWith(".internal") ||
+    host === "metadata.google.internal" || host === "169.254.169.254"
+  ) throw new Error("نشانی شبکه داخلی یا سرویس Metadata مجاز نیست.");
+  const ipVersion = isIP(host);
+  if ((ipVersion === 4 && isPrivateIpv4(host)) || (ipVersion === 6 && isPrivateIpv6(host))) {
+    throw new Error("استفاده از IP خصوصی یا رزروشده برای API مجاز نیست.");
+  }
+  return parsed.toString().replace(/\/$/, "");
+}
+
+export function providerEndpoint(baseUrl: string, endpointPath: string): string {
+  if (!endpointPath.startsWith("/") || endpointPath.startsWith("//")) {
+    throw new Error("مسیر Endpoint باید با / شروع شود و نباید نشانی کامل باشد.");
+  }
+  const base = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
+  const result = new URL(endpointPath.replace(/^\/+/, ""), base);
+  if (result.origin !== new URL(baseUrl).origin) throw new Error("Endpoint خارج از میزبان تنظیم‌شده است.");
+  return result.toString();
+}
+
+export async function assertSafeDownloadUrl(value: string): Promise<string> {
+  const parsed = new URL(value);
+  if (parsed.protocol !== "https:") throw new Error("نشانی خروجی باید HTTPS باشد.");
+  assertSafeProviderBaseUrl(parsed.origin);
+  return parsed.toString();
+}
+
+export async function getAiStudioProvider(studio: AiStudioKind): Promise<ProviderRecord | null> {
+  return db.aiStudioProvider.findUnique({ where: { studio } }) as Promise<ProviderRecord | null>;
+}
+
+export function publicProvider(provider: ProviderRecord | null) {
+  if (!provider) return null;
+  return {
+    studio: provider.studio,
+    providerName: provider.providerName,
+    baseUrl: provider.baseUrl,
+    model: provider.model,
+    testPath: provider.testPath,
+    generatePath: provider.generatePath,
+    protocol: provider.protocol,
+    hasApiKey: Boolean(provider.apiKeyEncrypted),
+    lastTestedAt: provider.lastTestedAt?.toISOString() ?? null,
+    lastTestStatus: provider.lastTestStatus,
+    lastTestMessage: provider.lastTestMessage,
+  };
+}

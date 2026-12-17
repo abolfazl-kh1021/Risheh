@@ -4,11 +4,12 @@ import path from "path";
 import sharp from "sharp";
 import { db } from "@/lib/db";
 import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
+import { readStudioBinaryBuffer } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-const TILE = 256;
+const TILE = 512;
 const MAX_EDGE = 4096;
 const MAX_SOURCE_BYTES = 40 * 1024 * 1024;
 const ALLOWED_PREFIXES = ["/assets/img/", "/uploads/"];
@@ -36,9 +37,20 @@ async function loadImageSource(artworkId: string, index: number): Promise<Buffer
   if (match) {
     const asset = await db.imageStudioAsset.findUnique({
       where: { id: match[1] },
-      select: { artworkId: true, status: true, selectedVariant: true, originalFilePath: true, processedFilePath: true },
+      select: { artworkId: true, status: true, selectedVariant: true, originalFileId: true, processedFileId: true, originalFilePath: true, processedFilePath: true },
     });
     if (!asset || asset.artworkId !== artworkId || asset.status !== "APPROVED") return null;
+    const fileId = asset.selectedVariant === "ORIGINAL" ? asset.originalFileId : asset.processedFileId;
+    if (fileId) {
+      const stored = await db.studioBinaryAsset.findUnique({ where: { id: fileId }, select: { data: true, blobPathname: true, contentType: true, byteSize: true } });
+      if (stored && stored.byteSize <= MAX_SOURCE_BYTES && (stored.blobPathname || stored.data)) {
+        const bytes = await readStudioBinaryBuffer(stored);
+        return bytes.length > 0 && bytes.length <= MAX_SOURCE_BYTES ? bytes : null;
+      }
+    }
+
+    // Backward compatibility for already-approved files uploaded before the
+    // internal storage migration. New uploads never take this branch.
     const filePath = asset.selectedVariant === "ORIGINAL" ? asset.originalFilePath : asset.processedFilePath;
     if (!filePath) return null;
     try {
@@ -116,7 +128,7 @@ export async function GET(req: NextRequest) {
     const tile = await sharp(source, { failOn: "error", limitInputPixels: 40000 * 40000 })
       .extract({ left: srcLeft, top: srcTop, width: srcW, height: srcH })
       .resize(outW, outH, { fit: "fill" })
-      .webp({ quality: 90, effort: 4 })
+      .webp({ quality: 95, effort: 5 })
       .toBuffer();
 
     return new NextResponse(new Uint8Array(tile), {

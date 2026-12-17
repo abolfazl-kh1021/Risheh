@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/session";
 import { RUNTIME_MARKER, buildImageTo3DViewerHtml } from "@/lib/3d/viewerHtml";
 import { regenerateViewerHtml } from "@/lib/3d/viewerStore";
 import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
+import { readStudioBinaryBuffer } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -36,10 +37,18 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     let standaloneGlb: Buffer | undefined;
     if (download) {
       try {
-        const signed = createImageKitSignedUrl(model.modelUrl, 300);
-        const response = await fetch(signed, { cache: "no-store", signal: AbortSignal.timeout(60000) });
-        if (!response.ok) return NextResponse.json({ ok: false, error: "دریافت فایل GLB از ImageKit ناموفق بود." }, { status: 502 });
-        standaloneGlb = Buffer.from(await response.arrayBuffer());
+        const stored = await db.studioBinaryAsset.findUnique({
+          where: { id: model.modelFileId },
+          select: { data: true, blobPathname: true, contentType: true },
+        });
+        if (stored && (stored.blobPathname || stored.data)) {
+          standaloneGlb = await readStudioBinaryBuffer(stored);
+        } else {
+          const signed = createImageKitSignedUrl(model.modelUrl, 300);
+          const response = await fetch(signed, { cache: "no-store", signal: AbortSignal.timeout(60000) });
+          if (!response.ok) return NextResponse.json({ ok: false, error: "دریافت فایل GLB قدیمی ناموفق بود." }, { status: 502 });
+          standaloneGlb = Buffer.from(await response.arrayBuffer());
+        }
         if (standaloneGlb.length < 20 || standaloneGlb.subarray(0, 4).toString("ascii") !== "glTF") {
           return NextResponse.json({ ok: false, error: "فایل GLB ذخیره‌شده معتبر نیست." }, { status: 422 });
         }
