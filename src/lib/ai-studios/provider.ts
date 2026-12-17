@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import { db } from "@/lib/db";
 
 export type AiStudioKind = "IMAGE" | "THREE_D";
-export type AiStudioProtocol = "OPENAI_IMAGES_EDIT" | "CUSTOM_3D_JSON";
+export type AiStudioProtocol = "OPENAI_IMAGES_EDIT" | "CLOUDFLARE_WORKERS_AI" | "CUSTOM_3D_JSON";
 
 type ProviderRecord = {
   id: string;

@@ -11,7 +11,7 @@ type ProviderForm = {
   apiKey: string;
   testPath: string;
   generatePath: string;
-  protocol: "OPENAI_IMAGES_EDIT" | "CUSTOM_3D_JSON";
+  protocol: "OPENAI_IMAGES_EDIT" | "CLOUDFLARE_WORKERS_AI" | "CUSTOM_3D_JSON";
 };
 type SavedState = {
   hasApiKey?: boolean;
@@ -67,7 +67,7 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
           apiKey: "",
           testPath: provider.testPath || DEFAULTS[studio].testPath,
           generatePath: provider.generatePath || DEFAULTS[studio].generatePath,
-          protocol: DEFAULTS[studio].protocol,
+          protocol: provider.protocol === "CLOUDFLARE_WORKERS_AI" ? "CLOUDFLARE_WORKERS_AI" : DEFAULTS[studio].protocol,
         });
         setSaved({
           hasApiKey: provider.hasApiKey,
@@ -100,7 +100,14 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
       const json = await response.json();
       if (!response.ok || !json.ok) throw new Error(json.error || "ذخیره تنظیمات انجام نشد.");
       setSaved((current) => ({ ...current, hasApiKey: json.provider?.hasApiKey ?? current.hasApiKey }));
-      setForm((current) => ({ ...current, apiKey: "" }));
+      setForm((current) => ({
+        ...current,
+        baseUrl: json.provider?.baseUrl || current.baseUrl,
+        testPath: json.provider?.testPath || current.testPath,
+        generatePath: json.provider?.generatePath || current.generatePath,
+        protocol: json.provider?.protocol === "CLOUDFLARE_WORKERS_AI" ? "CLOUDFLARE_WORKERS_AI" : DEFAULTS[studio].protocol,
+        apiKey: "",
+      }));
       setResult({ ok: true, message: "تنظیمات ذخیره شد. کلید API به‌صورت رمزنگاری‌شده نگه‌داری می‌شود." });
     } catch (error) {
       setResult({ ok: false, message: error instanceof Error ? error.message : "ذخیره تنظیمات ناموفق بود." });
@@ -182,7 +189,9 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
           </label>
           <div className="md:col-span-2 rounded-xl bg-surface-container-low px-3 py-2.5 text-[10px] leading-5 text-on-surface-variant">
             {studio === "IMAGE"
-              ? "قرارداد تصویر: API باید OpenAI Images Edit-compatible باشد؛ درخواست multipart با فیلدهای image، model و prompt می‌گیرد و تصویر را به‌صورت data[0].b64_json، data[0].url یا image/* برمی‌گرداند."
+              ? (form.protocol === "CLOUDFLARE_WORKERS_AI" || /api\.cloudflare\.com/i.test(form.baseUrl)
+                  ? "Cloudflare Workers AI: آدرس پایه Account یا URL کامل اجرای مدل را وارد کنید؛ هنگام ذخیره، آدرس و مسیرها خودکار استاندارد می‌شوند. تست اتصال، Schema مدل را با GET بررسی می‌کند. پردازش تصویر با multipart و فیلد input_image_0 انجام می‌شود و خروجی result.image خوانده خواهد شد. توکن باید مجوز Workers AI داشته باشد، نه فقط AI Gateway."
+                  : "قرارداد تصویر: API باید OpenAI Images Edit-compatible باشد؛ درخواست multipart با فیلدهای image، model و prompt می‌گیرد و تصویر را به‌صورت data[0].b64_json، data[0].url یا image/* برمی‌گرداند.")
               : "قرارداد سه‌بعدی: API باید درخواست JSON شامل model، image_base64، image_mime_type و output_format=glb را بپذیرد و فایل GLB را مستقیم یا در فیلد glb_base64 / model_base64 / model_url برگرداند."}
           </div>
           <div className="md:col-span-2 flex flex-wrap items-center gap-2">

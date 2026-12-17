@@ -27,12 +27,13 @@ async function readImageResult(response: Response): Promise<Buffer> {
   }
 
   const json = await response.json().catch(() => null) as {
+    result?: { image?: string };
     data?: Array<{ b64_json?: string; url?: string }>;
     b64_json?: string;
     image_base64?: string;
     url?: string;
   } | null;
-  const encoded = json?.data?.[0]?.b64_json || json?.b64_json || json?.image_base64;
+  const encoded = json?.result?.image || json?.data?.[0]?.b64_json || json?.b64_json || json?.image_base64;
   if (encoded) {
     const bytes = Buffer.from(encoded, "base64");
     if (!bytes.length || bytes.length > MAX_RESULT_BYTES) throw new Error("حجم خروجی تصویر معتبر نیست.");
@@ -114,7 +115,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
   const provider = await getAiStudioProvider("IMAGE");
   if (!provider) return NextResponse.json({ ok: false, error: "ابتدا API استودیوی تصویر را در همین پنل تنظیم و ذخیره کنید." }, { status: 409 });
-  if (provider.protocol !== "OPENAI_IMAGES_EDIT") return NextResponse.json({ ok: false, error: "پروتکل API انتخاب‌شده برای استودیوی تصویر پشتیبانی نمی‌شود." }, { status: 409 });
+  if (provider.protocol !== "OPENAI_IMAGES_EDIT" && provider.protocol !== "CLOUDFLARE_WORKERS_AI") {
+    return NextResponse.json({ ok: false, error: "پروتکل API انتخاب‌شده برای استودیوی تصویر پشتیبانی نمی‌شود." }, { status: 409 });
+  }
   if (provider.lastTestStatus !== "SUCCESS") return NextResponse.json({ ok: false, error: "ابتدا اتصال API استودیوی تصویر را تست کنید؛ سپس پردازش را آغاز کنید." }, { status: 409 });
 
   const prompt = (body?.prompt || DEFAULT_PROMPT).trim().slice(0, 3000);
@@ -126,10 +129,35 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     });
 
     const form = new FormData();
-    form.append("model", provider.model);
-    form.append("prompt", prompt);
-    form.append("response_format", "b64_json");
-    form.append("image", new Blob([new Uint8Array(original.data)], { type: original.contentType }), original.fileName || "product.webp");
+    if (provider.protocol === "CLOUDFLARE_WORKERS_AI") {
+      // FLUX.2 [klein] expects multipart input_image_0 and every reference
+      // image must be smaller than 512x512. Keep the original in private storage;
+      // create a temporary aspect-preserving model input only for this request.
+      const referenceImage = await sharp(original.data, { failOn: "error", limitInputPixels: 40000 * 40000 })
+        .rotate()
+        .resize(511, 511, { fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 90 })
+        .toBuffer();
+      const referenceMeta = await sharp(referenceImage).metadata();
+      const sourceMeta = await sharp(original.data).metadata();
+      const sourceWidth = sourceMeta.width || 1024;
+      const sourceHeight = sourceMeta.height || 768;
+      const scale = Math.min(1, 1536 / Math.max(sourceWidth, sourceHeight));
+      const outputWidth = Math.max(256, Math.min(1920, Math.round((sourceWidth * scale) / 8) * 8));
+      const outputHeight = Math.max(256, Math.min(1920, Math.round((sourceHeight * scale) / 8) * 8));
+      if (!referenceMeta.width || referenceMeta.width >= 512 || !referenceMeta.height || referenceMeta.height >= 512) {
+        throw new Error("تصویر مرجع برای FLUX.2 باید کوچک‌تر از ۵۱۲×۵۱۲ پیکسل باشد.");
+      }
+      form.append("prompt", prompt);
+      form.append("input_image_0", new Blob([new Uint8Array(referenceImage)], { type: "image/webp" }), "reference.webp");
+      form.append("width", String(outputWidth));
+      form.append("height", String(outputHeight));
+    } else {
+      form.append("model", provider.model);
+      form.append("prompt", prompt);
+      form.append("response_format", "b64_json");
+      form.append("image", new Blob([new Uint8Array(original.data)], { type: original.contentType }), original.fileName || "product.webp");
+    }
 
     const upstream = await fetch(providerEndpoint(provider.baseUrl, provider.generatePath), {
       method: "POST",
@@ -140,9 +168,18 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       signal: AbortSignal.timeout(50000),
     });
     if (!upstream.ok) {
-      const detail = (await upstream.text().catch(() => "")).slice(0, 500).replace(/\s+/g, " ");
-      throw new Error("سرویس تصویر با HTTP " + upstream.status + " پاسخ داد. " + detail);
+      const detail = await upstream.text().catch(() => "");
+      const payload = detail ? (() => { try { return JSON.parse(detail) as { errors?: Array<{ code?: number; message?: string }> }; } catch { return null; } })() : null;
+      const authCode = payload?.errors?.find((item) => item.code === 10000 || item.code === 9106)?.code;
+      if (authCode === 10000) {
+        throw new Error("Cloudflare توکن را دریافت کرده اما مجوز Workers AI ندارد (10000). توکن را با مجوز Account → Workers AI → Read و Workers AI → Write/Edit برای همان Account جایگزین کنید؛ مجوز AI Gateway کافی نیست.");
+      }
+      if (authCode === 9106) {
+        throw new Error("Cloudflare توکن را معتبر نمی‌شناسد (9106). کلید API را دوباره بسازید و در تنظیمات استودیو ذخیره کنید.");
+      }
+      throw new Error("سرویس تصویر با HTTP " + upstream.status + " پاسخ داد. " + detail.slice(0, 500).replace(/\s+/g, " "));
     }
+    const result = await readImageResult(upstream);
     const result = await readImageResult(upstream);
     const normalized = await sharp(result, { failOn: "error", limitInputPixels: 40000 * 40000 })
       .rotate()

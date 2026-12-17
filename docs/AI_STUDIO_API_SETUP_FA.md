@@ -26,6 +26,20 @@ openssl rand -hex 32
 4. پس از تست موفق، تصویر در صف را انتخاب و «پردازش با API تنظیم‌شده» را اجرا کنید.
 5. تصویر اصلی و خروجی در همان بخش قابل مقایسه‌اند؛ مدیر می‌تواند نسخه اصلی یا پردازش‌شده را تأیید کند و به جزئیات محصول برود.
 
+### اتصال Cloudflare Workers AI (از جمله FLUX.2 Klein 4B)
+
+استودیوی تصویر علاوه بر APIهای OpenAI Images Edit، از Cloudflare Workers AI نیز به‌صورت بومی پشتیبانی می‌کند. برای مدل FLUX.2 Klein 4B:
+
+- نام مدل: `@cf/black-forest-labs/flux-2-klein-4b`
+- آدرس قابل ورود: آدرس پایه Account یا URL کامل `/ai/run/{model}`؛ هنگام ذخیره‌سازی ریشه آن را به‌صورت خودکار استاندارد می‌کند.
+- مسیر تست خودکار: `GET /ai/models/schema?model={model}`؛ بدون تولید تصویر، دسترسی به Schema همان مدل را بررسی می‌کند.
+- مسیر تولید خودکار: `POST /ai/run/{model}`
+- احراز هویت: `Authorization: Bearer <Cloudflare API Token>`
+- تصویر مرجع با `multipart/form-data` و نام فیلد `input_image_0` ارسال می‌شود. ریشه برای این مدل یک نسخه موقت کوچک‌تر از ۵۱۲×۵۱۲ می‌سازد و فایل اصلی را تغییر نمی‌دهد.
+- Cloudflare خروجی تصویر را در `result.image` به‌صورت Base64 برمی‌گرداند.
+
+**مجوز توکن:** در Cloudflare یک API Token برای همان Account بسازید و مجوزهای Workers AI را فعال کنید (Workers AI Read و برای اجرای مدل Workers AI Write/Edit را نیز فعال کنید). مجوز AI Gateway به‌تنهایی برای مسیر `/accounts/{account_id}/ai/*` کافی نیست. خطای HTTP 401 با کد Cloudflare برابر 10000 معمولاً به معنی مجوز اشتباه/ناکافی یا توکن منقضی/لغوشده است؛ Account ID و مجوز Token را بررسی و کلید جدید را در پنل ریشه ذخیره کنید.
+
 ### قرارداد API تصویر
 
 API تصویر باید با الگوی OpenAI Images Edit سازگار باشد:

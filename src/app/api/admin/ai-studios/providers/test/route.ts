@@ -31,11 +31,33 @@ export async function POST(req: NextRequest) {
       redirect: "error",
       signal: AbortSignal.timeout(15000),
     });
-    const text = (await response.text().catch(() => "")).slice(0, 500).replace(/\s+/g, " ").trim();
-    const success = response.ok;
-    const message = success
+    const raw = await response.text().catch(() => "");
+    const payload = raw ? (() => { try { return JSON.parse(raw) as Record<string, unknown>; } catch { return null; } })() : null;
+    const cloudflareErrors = Array.isArray(payload?.errors) ? payload.errors as Array<{ code?: number; message?: string }> : [];
+    const authErrorCode = cloudflareErrors.find((item) => item.code === 10000 || item.code === 9106)?.code;
+
+    let success = response.ok;
+    let message = success
       ? "اتصال برقرار است؛ سرویس با HTTP " + response.status + " پاسخ داد."
-      : "سرویس پاسخ داد اما وضعیت HTTP " + response.status + " برگرداند." + (text ? " " + text : "");
+      : "سرویس پاسخ داد اما وضعیت HTTP " + response.status + " برگرداند.";
+
+    if (provider.protocol === "CLOUDFLARE_WORKERS_AI") {
+      success = response.ok && payload?.success === true && Boolean(payload.result);
+      if (success) {
+        message = "اتصال Cloudflare Workers AI و دسترسی به Schema مدل " + provider.model + " تأیید شد. اکنون می‌توانید یک تصویر را پردازش کنید.";
+      } else if (authErrorCode === 10000) {
+        message = "Cloudflare توکن را دریافت کرده اما مجوز آن برای Workers AI کافی نیست (Authentication error / 10000). یک API Token جدید برای همین Account بسازید و مجوز Account → Workers AI → Read و Workers AI → Write/Edit را فعال کنید. مجوز AI Gateway به‌تنهایی کافی نیست.";
+      } else if (authErrorCode === 9106) {
+        message = "Cloudflare توکن را معتبر نمی‌شناسد (9106). کلید را دوباره از بخش API Tokens بسازید و در ریشه جایگزین کنید.";
+      } else {
+        const detail = cloudflareErrors.map((item) => item.message).filter(Boolean).join("؛ ") || raw.slice(0, 350).replace(/\s+/g, " ");
+        message = "تست Cloudflare Workers AI ناموفق بود (HTTP " + response.status + "). " + detail;
+      }
+    } else if (!success) {
+      const detail = raw.slice(0, 500).replace(/\s+/g, " ").trim();
+      if (detail) message += " " + detail;
+    }
+
     await db.aiStudioProvider.update({
       where: { studio },
       data: { lastTestedAt: testedAt, lastTestStatus: success ? "SUCCESS" : "FAILED", lastTestMessage: message },

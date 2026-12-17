@@ -44,12 +44,42 @@ export async function PUT(req: NextRequest) {
 
   try {
     const providerName = String(body.providerName ?? "").trim().slice(0, 100) || "سرویس هوش مصنوعی";
-    const baseUrl = assertSafeProviderBaseUrl(String(body.baseUrl ?? ""));
-    const model = String(body.model ?? "").trim().slice(0, 160);
-    const testPath = safePath(body.testPath, studio === "IMAGE" ? "/v1/models" : "/health");
-    const generatePath = safePath(body.generatePath, studio === "IMAGE" ? "/v1/images/edits" : "/v1/3d/generate");
-    const protocol = studio === "IMAGE" ? "OPENAI_IMAGES_EDIT" : "CUSTOM_3D_JSON";
+    let baseUrl = assertSafeProviderBaseUrl(String(body.baseUrl ?? ""));
+    let model = String(body.model ?? "").trim().slice(0, 160);
+    let testPath = safePath(body.testPath, studio === "IMAGE" ? "/v1/models" : "/health");
+    let generatePath = safePath(body.generatePath, studio === "IMAGE" ? "/v1/images/edits" : "/v1/3d/generate");
+    let protocol: string = studio === "IMAGE" ? "OPENAI_IMAGES_EDIT" : "CUSTOM_3D_JSON";
+
     if (!model) return NextResponse.json({ ok: false, error: "نام مدل را وارد کنید." }, { status: 400 });
+
+    // Cloudflare Workers AI is a native protocol, not OpenAI Images Edit.
+    // Accept either the account base URL or the full model-run URL pasted in
+    // the settings form, then normalize paths from Account ID and model.
+    const parsedBase = new URL(baseUrl);
+    if (studio === "IMAGE" && parsedBase.hostname.toLowerCase() === "api.cloudflare.com") {
+      const match = /^\/client\/v4\/accounts\/([A-Za-z0-9_-]{16,64})(?:\/ai\/run(?:\/(.+))?)?\/?$/.exec(parsedBase.pathname);
+      if (!match) {
+        throw new Error("برای Cloudflare، آدرس باید از نوع https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/run/MODEL باشد.");
+      }
+
+      let embeddedModel = "";
+      if (match[2]) {
+        try { embeddedModel = decodeURIComponent(match[2]); }
+        catch { throw new Error("شناسه مدل در آدرس Cloudflare معتبر نیست."); }
+      }
+      if (embeddedModel && embeddedModel !== model) {
+        throw new Error("مدل داخل آدرس Cloudflare با فیلد «نام مدل» یکسان نیست.");
+      }
+      if (!/^@cf\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(model) || model.includes("..") || model.includes("//")) {
+        throw new Error("شناسه مدل Workers AI باید با @cf/ شروع شود؛ برای مثال @cf/black-forest-labs/flux-2-klein-4b.");
+      }
+
+      baseUrl = "https://api.cloudflare.com/client/v4/accounts/" + match[1];
+      testPath = "/ai/models/schema?model=" + encodeURIComponent(model);
+      generatePath = "/ai/run/" + model;
+      protocol = "CLOUDFLARE_WORKERS_AI";
+    }
+
     providerEndpoint(baseUrl, testPath);
     providerEndpoint(baseUrl, generatePath);
 
