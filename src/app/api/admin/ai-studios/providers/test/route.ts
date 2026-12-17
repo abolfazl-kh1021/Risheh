@@ -28,39 +28,86 @@ async function readJson(response: Response): Promise<CloudflareEnvelope | null> 
   }
 }
 
-async function verifyCloudflareToken(token: string): Promise<{
+async function verifyCloudflareToken(token: string, accountId: string): Promise<{
   valid: boolean;
   status: number;
   tokenStatus?: string;
+  tokenType: "USER" | "ACCOUNT" | "LEGACY";
   detail: string;
 }> {
-  // Verify the token independently of Workers AI permissions. This separates
-  // an invalid/expired secret from a valid token scoped to the wrong account
-  // or missing the Workers AI permission group.
-  const response = await fetch("https://api.cloudflare.com/client/v4/user/tokens/verify", {
-    method: "GET",
-    headers: {
-      Authorization: "Bearer " + token,
-      Accept: "application/json",
-    },
-    cache: "no-store",
-    redirect: "error",
-    signal: AbortSignal.timeout(8000),
-  });
-  const payload = await readJson(response);
-  const tokenStatus = payload?.result?.status;
-  const valid = response.ok && payload?.success === true && tokenStatus === "active";
-  const detail = (payload?.errors || [])
-    .map((item) => item.message)
-    .filter(Boolean)
-    .join("؛ ")
-    .slice(0, 250);
-  return {
-    valid,
-    status: response.status,
-    tokenStatus,
-    detail: detail || (valid ? "Token is active." : "Cloudflare could not verify this API token."),
+  // Cloudflare has two distinct token families:
+  // cfut_ -> User API Token -> /user/tokens/verify
+  // cfat_ -> Account API Token -> /accounts/{id}/tokens/verify
+  // The verification endpoints are not interchangeable.
+  const accountIdPattern = /^[A-Za-z0-9_-]{16,64}$/;
+  if (!accountIdPattern.test(accountId)) {
+    return {
+      valid: false,
+      status: 400,
+      tokenType: "LEGACY",
+      detail: "Account ID از آدرس API قابل استخراج یا معتبر نیست.",
+    };
+  }
+
+  const candidates: Array<{ type: "USER" | "ACCOUNT" | "LEGACY"; path: string }> =
+    token.startsWith("cfut_")
+      ? [{ type: "USER", path: "/user/tokens/verify" }]
+      : token.startsWith("cfat_")
+        ? [{ type: "ACCOUNT", path: "/accounts/" + accountId + "/tokens/verify" }]
+        : [
+            // Older tokens did not have a visible prefix. Try the user-token
+            // verifier first, then the account-token verifier for compatibility.
+            { type: "LEGACY", path: "/user/tokens/verify" },
+            { type: "LEGACY", path: "/accounts/" + accountId + "/tokens/verify" },
+          ];
+
+  let lastResult: {
+    valid: boolean;
+    status: number;
+    tokenStatus?: string;
+    tokenType: "USER" | "ACCOUNT" | "LEGACY";
+    detail: string;
+  } = {
+    valid: false,
+    status: 401,
+    tokenType: token.startsWith("cfat_") ? "ACCOUNT" : token.startsWith("cfut_") ? "USER" : "LEGACY",
+    detail: "Cloudflare could not verify this API token.",
   };
+
+  for (const candidate of candidates) {
+    const response = await fetch(
+      "https://api.cloudflare.com/client/v4" + candidate.path,
+      {
+        method: "GET",
+        headers: {
+          Authorization: "Bearer " + token,
+          Accept: "application/json",
+        },
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    const payload = await readJson(response);
+    const tokenStatus = payload?.result?.status;
+    const valid = response.ok && payload?.success === true && tokenStatus === "active";
+    const detail = (payload?.errors || [])
+      .map((item) => item.message)
+      .filter(Boolean)
+      .join("؛ ")
+      .slice(0, 250);
+
+    lastResult = {
+      valid,
+      status: response.status,
+      tokenStatus,
+      tokenType: candidate.type,
+      detail: detail || (valid ? "Token is active." : "Cloudflare could not verify this API token."),
+    };
+    if (valid) return lastResult;
+  }
+
+  return lastResult;
 }
 
 export async function POST(req: NextRequest) {
@@ -117,14 +164,21 @@ export async function POST(req: NextRequest) {
     if (isCloudflareWorkersAI) {
       // Stage 1: verify the secret itself. Do not call the model schema with a
       // token that Cloudflare already considers inactive or invalid.
-      const verification = await verifyCloudflareToken(key);
+      const accountMatch = /^\\/client\\/v4\\/accounts\\/([A-Za-z0-9_-]{16,64})$/.exec(new URL(provider.baseUrl).pathname);
+      const accountId = accountMatch?.[1] || "";
+      const verification = await verifyCloudflareToken(key, accountId);
       if (!verification.valid) {
+        const tokenHint = verification.tokenType === "ACCOUNT"
+          ? "کلید با پیشوند cfat_ شناسایی شد؛ این نوع باید با Account ID دقیق خودش در مسیر /accounts/{ACCOUNT_ID}/tokens/verify اعتبارسنجی شود."
+          : verification.tokenType === "USER"
+            ? "کلید با پیشوند cfut_ شناسایی شد؛ این نوع باید در مسیر /user/tokens/verify فعال باشد."
+            : "توکن قدیمی بدون پیشوند بود و هر دو مسیر اعتبارسنجی User و Account بررسی شدند.";
         const message =
-          "مرحله ۱ از ۲ ناموفق بود: خود API Token در Cloudflare تأیید نشد. " +
-          "وضعیت توکن: " + (verification.tokenStatus || "نامشخص") +
+          "مرحله ۱ از ۲ ناموفق بود: Cloudflare خود Token را تأیید نکرد. " +
+          tokenHint + " وضعیت: " + (verification.tokenStatus || "نامشخص") +
           "؛ HTTP " + verification.status +
           (verification.detail ? "؛ " + verification.detail : "") +
-          ". این خطا هنوز به مجوز مدل مربوط نیست. مقدار کامل Token را بدون فاصله ابتدا/انتها در فیلد API Key ذخیره کنید و مطمئن شوید Token از نوع API Token است، منقضی یا لغو نشده و با Global API Key اشتباه گرفته نشده است.";
+          ". اگر از Account API Token استفاده کرده‌اید، مطمئن شوید Account ID واردشده متعلق به همان حسابی است که Token در آن ساخته شده است. مقدار Token را بدون فاصله ابتدا/انتها در فیلد API Key ذخیره کنید؛ از Global API Key به‌عنوان Bearer Token استفاده نکنید.";
         return await saveResult(false, message, verification.status);
       }
 
@@ -159,10 +213,9 @@ export async function POST(req: NextRequest) {
 
       if (authErrorCode === 10000 || response.status === 401 || response.status === 403) {
         const message =
-          "مرحله ۱ موفق: Token معتبر و فعال است؛ بنابراین مشکل از کپی یا انقضای Token نیست. " +
-          "مرحله ۲ ناموفق: Cloudflare اجازه دسترسی به Workers AI این Account را نمی‌دهد. " +
-          "دو مورد را بررسی کنید: (۱) Account ID داخل آدرس API دقیقاً متعلق به همان حسابی باشد که از آن Workers AI API Token ساخته‌اید؛ (۲) در Token همان Account، مجوزهای Workers AI → Read و Workers AI → Edit فعال باشند. " +
-          "مجوز AI Gateway به‌تنهایی کافی نیست. نیازی نیست Token را دوباره بسازید، مگر اینکه این مجوزها یا Account scope قابل اصلاح نباشند.";
+          "مرحله ۱ موفق: خود Token معتبر و فعال است (" + verification.tokenType + "). بنابراین مشکل از کپی یا انقضای Token نیست. " +
+          "مرحله ۲ ناموفق: این Token به مدل Workers AI در Account مشخص‌شده دسترسی ندارد. Account ID را با همان Accountی که Token به آن Scope شده تطبیق دهید و بررسی کنید Workers AI → Read و Workers AI → Edit فعال باشند. " +
+          "اگر Token از نوع cfat_ است، حتماً Account API Token همان Account را استفاده کنید؛ اگر cfut_ است، مطمئن شوید User Token اجازه دسترسی به همان Account را دارد. مجوز AI Gateway به‌تنهایی کافی نیست. قبل از ساخت Token جدید، Scope و Permission توکن موجود را اصلاح کنید.";
         return await saveResult(false, message, response.status);
       }
 
