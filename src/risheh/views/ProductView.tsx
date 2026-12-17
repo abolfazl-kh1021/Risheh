@@ -404,7 +404,6 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
                   </button>
                 </>
               )}
-            </div>
               <button
                 onClick={() => onToggleFavorite(artwork.id)}
                 aria-label="علاقه‌مندی"
