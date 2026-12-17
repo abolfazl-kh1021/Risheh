@@ -5,6 +5,7 @@ import { getCurrentUser } from "@/lib/session";
 import {
   assertSafeProviderBaseUrl,
   encryptApiKey,
+  normalizeApiCredential,
   getAiStudioProvider,
   publicProvider,
   providerEndpoint,
@@ -50,13 +51,21 @@ export async function PUT(req: NextRequest) {
     let generatePath = safePath(body.generatePath, studio === "IMAGE" ? "/v1/images/edits" : "/v1/3d/generate");
     let protocol: string = studio === "IMAGE" ? "OPENAI_IMAGES_EDIT" : "CUSTOM_3D_JSON";
 
-    if (!model) return NextResponse.json({ ok: false, error: "نام مدل را وارد کنید." }, { status: 400 });
-
-    // Cloudflare Workers AI is a native protocol, not OpenAI Images Edit.
-    // Accept either the account base URL or the full model-run URL pasted in
-    // the settings form, then normalize paths from Account ID and model.
+    // Provider-specific protocols are selected by their official API host.
+    // Photoroom's Image Editing API does not require a model field in multipart;
+    // keep a stable label for the shared provider settings table.
     const parsedBase = new URL(baseUrl);
-    if (studio === "IMAGE" && parsedBase.hostname.toLowerCase() === "api.cloudflare.com") {
+    if (studio === "IMAGE" && parsedBase.hostname.toLowerCase() === "image-api.photoroom.com") {
+      if (!["", "/", "/v2/edit", "/v2/account"].includes(parsedBase.pathname)) {
+        throw new Error("برای Photoroom فقط آدرس پایه https://image-api.photoroom.com را وارد کنید.");
+      }
+      providerName = "Photoroom Sandbox";
+      model = model || "photoroom-image-edit-v2";
+      baseUrl = "https://image-api.photoroom.com";
+      testPath = "/v2/account";
+      generatePath = "/v2/edit";
+      protocol = "PHOTOROOM_IMAGE_EDIT";
+    } else if (studio === "IMAGE" && parsedBase.hostname.toLowerCase() === "api.cloudflare.com") {
       const match = /^\/client\/v4\/accounts\/([A-Za-z0-9_-]{16,64})(?:\/ai\/run(?:\/(.+))?)?\/?$/.exec(parsedBase.pathname);
       if (!match) {
         throw new Error("برای Cloudflare، آدرس باید از نوع https://api.cloudflare.com/client/v4/accounts/ACCOUNT_ID/ai/run/MODEL باشد.");
@@ -80,16 +89,35 @@ export async function PUT(req: NextRequest) {
       protocol = "CLOUDFLARE_WORKERS_AI";
     }
 
+    if (!model) return NextResponse.json({ ok: false, error: "نام مدل را وارد کنید." }, { status: 400 });
+
     providerEndpoint(baseUrl, testPath);
     providerEndpoint(baseUrl, generatePath);
 
     const existing = await getAiStudioProvider(studio);
-    // encryptApiKey strips a pasted "Bearer " / "Authorization: Bearer "
-    // prefix and trims surrounding whitespace before persisting the secret.
+    // Never carry a credential over when switching providers (e.g. Cloudflare
+    // -> Photoroom). A new provider must receive its own API key.
     const submittedKey = typeof body.apiKey === "string" ? body.apiKey : "";
-    const apiKeyEncrypted = submittedKey.trim() ? encryptApiKey(submittedKey) : existing?.apiKeyEncrypted;
+    let apiKeyEncrypted: string | undefined;
+    if (submittedKey.trim()) {
+      let credential = normalizeApiCredential(submittedKey);
+      if (protocol === "PHOTOROOM_IMAGE_EDIT" && !credential.startsWith("sandbox_")) {
+        // Sandbox mode is the safe default for the demo: free testing quota,
+        // with a watermark. The production key is never used accidentally.
+        credential = "sandbox_" + credential;
+      }
+      apiKeyEncrypted = encryptApiKey(credential);
+    } else if (existing?.apiKeyEncrypted && existing.protocol === protocol) {
+      apiKeyEncrypted = existing.apiKeyEncrypted;
+    }
+
     if (!apiKeyEncrypted) {
-      return NextResponse.json({ ok: false, error: "کلید API را وارد کنید." }, { status: 400 });
+      return NextResponse.json({
+        ok: false,
+        error: existing?.apiKeyEncrypted
+          ? "برای تغییر ارائه‌دهنده، API Key مخصوص همان سرویس را وارد کنید."
+          : "کلید API را وارد کنید.",
+      }, { status: 400 });
     }
 
     const provider = await db.aiStudioProvider.upsert({
