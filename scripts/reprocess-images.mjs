@@ -4,7 +4,7 @@
  * Run once:  bun scripts/reprocess-images.mjs
  *
  * - Scans public/assets/img and public/uploads.
- * - WebP files are re-encoded in place with sharp at quality 80 when that
+ * - WebP files are re-encoded in place with sharp at quality 94 when that
  *   saves ≥ 8% of the size (same path → no DB update needed).
  * - PNG/JPG/JPEG files are ALSO re-encoded to an optimized WebP next to the
  *   original and the script prints ready-to-run SQL UPDATE statements so you
