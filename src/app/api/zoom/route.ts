@@ -8,7 +8,7 @@ import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
 export const runtime = "nodejs";
 export const maxDuration = 30;
 
-const TILE = 256;
+const TILE = 512;
 const MAX_EDGE = 4096;
 const MAX_SOURCE_BYTES = 40 * 1024 * 1024;
 const ALLOWED_PREFIXES = ["/assets/img/", "/uploads/"];
@@ -116,7 +116,7 @@ export async function GET(req: NextRequest) {
     const tile = await sharp(source, { failOn: "error", limitInputPixels: 40000 * 40000 })
       .extract({ left: srcLeft, top: srcTop, width: srcW, height: srcH })
       .resize(outW, outH, { fit: "fill" })
-      .webp({ quality: 90, effort: 4 })
+      .webp({ quality: 95, effort: 5 })
       .toBuffer();
 
     return new NextResponse(new Uint8Array(tile), {

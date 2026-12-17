@@ -65,9 +65,16 @@ export function SiteHeader({
   // outside-click handler above — every navigation requires a click, and any
   // click outside the menu closes it instantly (the "stuck text" bug fix).
 
+  useEffect(() => {
+    // Search terms are transient UI state: never carry them into another view.
+    setQ("");
+  }, [activeView]);
+
   const submitSearch = () => {
+    const query = q.trim();
     setDrawerOpen(false);
-    onSearch(q);
+    setQ("");
+    if (query) onSearch(query);
   };
 
   const navItems: Array<{ view: string; label: string }> = [
@@ -257,7 +264,7 @@ export function SiteHeader({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                onSearch(q);
+                submitSearch();
               }}
               className="relative w-full"
               role="search"
@@ -331,7 +338,7 @@ export function SiteHeader({
           role="search"
           onSubmit={(e) => {
             e.preventDefault();
-            onSearch(q);
+            submitSearch();
           }}
           className="md:hidden px-gutter pb-3"
         >

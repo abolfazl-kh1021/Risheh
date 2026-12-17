@@ -123,8 +123,10 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
     artwork.compareAtPrice && artwork.compareAtPrice > artwork.price
       ? Math.round(((artwork.compareAtPrice - artwork.price) / artwork.compareAtPrice) * 100)
       : 0;
+  const isOutOfStock = artwork.stock <= 0 || artwork.status === "SOLD";
 
   const addToCart = () => {
+    if (isOutOfStock) return;
     // Guests must sign in before any purchase action (server enforces it too)
     if (!data.user) {
       toast({
@@ -380,30 +382,29 @@ export function ProductView({ data, navigate, onAddToCart, onToggleFavorite, isF
 
             {/* Quantity + add to cart */}
             <div className="flex flex-wrap sm:flex-nowrap items-stretch gap-2 pt-1">
-              <div className="flex items-center border border-outline-variant/50 rounded-xl bg-surface-container-lowest px-2 gap-1">
-                <button
-                  onClick={() => setQty((v) => Math.min(v + 1, artwork.stock))}
-                  aria-label="افزایش تعداد"
-                  className="w-7 h-7 rounded-lg hover:bg-surface-container text-on-surface flex items-center justify-center font-bold"
-                >
-                  <MSymbol name="add" size={16} />
-                </button>
-                <span className="w-8 text-center text-sm font-bold">{faNum(qty)}</span>
-                <button
-                  onClick={() => setQty((v) => Math.max(1, v - 1))}
-                  aria-label="کاهش تعداد"
-                  className="w-7 h-7 rounded-lg hover:bg-surface-container text-outline flex items-center justify-center font-bold"
-                >
-                  <MSymbol name="remove" size={16} />
-                </button>
-              </div>
-              <button
-                onClick={addToCart}
-                className="order-last sm:order-none basis-full sm:basis-0 flex-1 min-h-12 persian-gold-gradient text-tertiary-container hover:brightness-105 active:scale-[0.99] font-black text-[15px] sm:text-base py-3 sm:py-3.5 px-4 sm:px-6 rounded-xl shadow-md flex items-center justify-center gap-2 transition duration-200"
-              >
-                <MSymbol name="shopping_cart" />
-                افزودن به سبد خرید
-              </button>
+              {isOutOfStock ? (
+                <div role="status" aria-live="polite" className="order-last sm:order-none basis-full min-h-12 rounded-xl border border-error/25 bg-error-container/55 text-on-error-container font-bold text-sm px-4 py-3 flex items-center justify-center gap-2">
+                  <MSymbol name="inventory_2" size={18} />
+                  این کالا موجود نمی‌باشد و تمام شده است
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center border border-outline-variant/50 rounded-xl bg-surface-container-lowest px-2 gap-1">
+                    <button onClick={() => setQty((v) => Math.min(v + 1, artwork.stock))} aria-label="افزایش تعداد" className="w-7 h-7 rounded-lg hover:bg-surface-container text-on-surface flex items-center justify-center font-bold">
+                      <MSymbol name="add" size={16} />
+                    </button>
+                    <span className="w-8 text-center text-sm font-bold">{faNum(qty)}</span>
+                    <button onClick={() => setQty((v) => Math.max(1, v - 1))} aria-label="کاهش تعداد" className="w-7 h-7 rounded-lg hover:bg-surface-container text-outline flex items-center justify-center font-bold">
+                      <MSymbol name="remove" size={16} />
+                    </button>
+                  </div>
+                  <button onClick={addToCart} className="order-last sm:order-none basis-full sm:basis-0 flex-1 min-h-12 persian-gold-gradient text-tertiary-container hover:brightness-105 active:scale-[0.99] font-black text-[15px] sm:text-base py-3 sm:py-3.5 px-4 sm:px-6 rounded-xl shadow-md flex items-center justify-center gap-2 transition duration-200">
+                    <MSymbol name="shopping_cart" />
+                    افزودن به سبد خرید
+                  </button>
+                </>
+              )}
+            </div>
               <button
                 onClick={() => onToggleFavorite(artwork.id)}
                 aria-label="علاقه‌مندی"

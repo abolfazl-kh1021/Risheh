@@ -48,6 +48,7 @@ export function ProductCard({
   compact?: boolean;
 }) {
   const image = artwork.images[0] ?? "";
+  const isOutOfStock = artwork.stock <= 0 || artwork.status === "SOLD";
   const badges = [
     artwork.materials,
     artwork.dimensions,
@@ -125,16 +126,19 @@ export function ProductCard({
             </div>
           </div>
           <div className="flex items-stretch gap-2">
-            <button
-              onClick={() => onAddToCart(artwork.id)}
-              aria-label={`افزودن ${artwork.title} به سبد خرید`}
-              className="group/cta flex-1 min-w-0 min-h-11 px-3 rounded-xl bg-gradient-to-l from-primary-container to-primary text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-[0_6px_16px_-6px_rgba(0,38,36,0.55)] ring-1 ring-inset ring-tertiary-fixed-dim/25 transition-all duration-200 hover:from-secondary hover:to-primary-container hover:shadow-[0_10px_22px_-8px_rgba(0,38,36,0.65)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary-fixed-dim"
-            >
-              <span className="w-7 h-7 shrink-0 rounded-full bg-tertiary-fixed-dim text-tertiary flex items-center justify-center transition-transform duration-200 group-hover/cta:scale-110 group-hover/cta:-rotate-6">
-                <MSymbol name="shopping_bag" size={17} />
-              </span>
-              <span className="whitespace-nowrap">افزودن به سبد</span>
-            </button>
+            {isOutOfStock ? (
+              <div role="status" className="flex-1 min-w-0 min-h-11 px-3 rounded-xl bg-error-container/60 text-on-error-container text-xs font-bold flex items-center justify-center gap-2">
+                <MSymbol name="inventory_2" size={16} />
+                موجود نمی‌باشد
+              </div>
+            ) : (
+              <button onClick={() => onAddToCart(artwork.id)} aria-label={`افزودن ${artwork.title} به سبد خرید`} className="group/cta flex-1 min-w-0 min-h-11 px-3 rounded-xl bg-gradient-to-l from-primary-container to-primary text-on-primary text-sm font-bold flex items-center justify-center gap-2 shadow-[0_6px_16px_-6px_rgba(0,38,36,0.55)] ring-1 ring-inset ring-tertiary-fixed-dim/25 transition-all duration-200 hover:from-secondary hover:to-primary-container hover:shadow-[0_10px_22px_-8px_rgba(0,38,36,0.65)] hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tertiary-fixed-dim">
+                <span className="w-7 h-7 shrink-0 rounded-full bg-tertiary-fixed-dim text-tertiary flex items-center justify-center transition-transform duration-200 group-hover/cta:scale-110 group-hover/cta:-rotate-6">
+                  <MSymbol name="shopping_bag" size={17} />
+                </span>
+                <span className="whitespace-nowrap">افزودن به سبد</span>
+              </button>
+            )}
             <button
               onClick={() => onNavigate(`product/${artwork.id}`)}
               className="w-11 min-h-11 shrink-0 rounded-xl bg-surface-container-lowest border border-outline-variant/60 text-primary flex items-center justify-center transition-colors hover:bg-tertiary-fixed/40 hover:border-on-tertiary-container/50"

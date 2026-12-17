@@ -234,8 +234,8 @@ export function DeepZoomViewer({ artworkId, imageIndex, previewUrl, title, onClo
             src={previewUrl}
             alt=""
             draggable={false}
-            className="absolute opacity-30"
-            style={{ left: imgLeft, top: imgTop, width: dw, height: dh }}
+            className="absolute transition-opacity duration-100"
+            style={{ left: imgLeft, top: imgTop, width: dw, height: dh, opacity: zoom > 1 ? 0 : 1 }}
           />
         )}
         {tiles.map((t) => (
