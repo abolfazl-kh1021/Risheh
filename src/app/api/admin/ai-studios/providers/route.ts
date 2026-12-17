@@ -44,7 +44,7 @@ export async function PUT(req: NextRequest) {
   if (!studio) return NextResponse.json({ ok: false, error: "نوع استودیو معتبر نیست." }, { status: 400 });
 
   try {
-    const providerName = String(body.providerName ?? "").trim().slice(0, 100) || "سرویس هوش مصنوعی";
+    let providerName = String(body.providerName ?? "").trim().slice(0, 100) || "سرویس هوش مصنوعی";
     let baseUrl = assertSafeProviderBaseUrl(String(body.baseUrl ?? ""));
     let model = String(body.model ?? "").trim().slice(0, 160);
     let testPath = safePath(body.testPath, studio === "IMAGE" ? "/v1/models" : "/health");
@@ -60,7 +60,7 @@ export async function PUT(req: NextRequest) {
         throw new Error("برای Photoroom فقط آدرس پایه https://image-api.photoroom.com را وارد کنید.");
       }
       providerName = "Photoroom Sandbox";
-      model = model || "photoroom-image-edit-v2";
+      model = "photoroom-image-edit-v2";
       baseUrl = "https://image-api.photoroom.com";
       testPath = "/v2/account";
       generatePath = "/v2/edit";
