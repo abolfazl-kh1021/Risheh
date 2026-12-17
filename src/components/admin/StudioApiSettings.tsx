@@ -177,7 +177,7 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
           </label>
           <label className="md:col-span-2">
             <span className={labelClass}>API Key</span>
-            <input dir="ltr" type="password" autoComplete="new-password" className={inputClass + " text-left"} value={form.apiKey} onChange={(e) => update("apiKey", e.target.value)} placeholder={saved.hasApiKey ? "برای حفظ کلید فعلی خالی بگذارید؛ برای تعویض کلید جدید وارد کنید" : "کلید API را وارد کنید"} />
+            <input dir="ltr" type="password" autoComplete="new-password" className={inputClass + " text-left"} value={form.apiKey} onChange={(e) => update("apiKey", e.target.value)} placeholder={saved.hasApiKey ? "برای حفظ کلید فعلی خالی بگذارید؛ برای تعویض کلید جدید وارد کنید" : "فقط خود API Token را وارد کنید؛ Bearer را ننویسید"} />
           </label>
           <label>
             <span className={labelClass}>مسیر تست اتصال (GET)</span>
