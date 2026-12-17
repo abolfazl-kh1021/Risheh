@@ -41,14 +41,20 @@ export async function POST(req: NextRequest) {
       ? "اتصال برقرار است؛ سرویس با HTTP " + response.status + " پاسخ داد."
       : "سرویس پاسخ داد اما وضعیت HTTP " + response.status + " برگرداند.";
 
-    if (provider.protocol === "CLOUDFLARE_WORKERS_AI") {
+    // Detect Cloudflare by host as a second safeguard for records saved by an older
+    // release where protocol was left as OPENAI_IMAGES_EDIT.
+    const isCloudflareWorkersAI =
+      provider.protocol === "CLOUDFLARE_WORKERS_AI" ||
+      new URL(provider.baseUrl).hostname.toLowerCase() === "api.cloudflare.com";
+
+    if (isCloudflareWorkersAI) {
       success = response.ok && payload?.success === true && Boolean(payload.result);
       if (success) {
         message = "اتصال Cloudflare Workers AI و دسترسی به Schema مدل " + provider.model + " تأیید شد. اکنون می‌توانید یک تصویر را پردازش کنید.";
       } else if (authErrorCode === 10000) {
-        message = "Cloudflare توکن را دریافت کرده اما مجوز آن برای Workers AI کافی نیست (Authentication error / 10000). یک API Token جدید برای همین Account بسازید و مجوز Account → Workers AI → Read و Workers AI → Write/Edit را فعال کنید. مجوز AI Gateway به‌تنهایی کافی نیست.";
+        message = "Cloudflare درخواست را دریافت کرده اما مجوز توکن برای Workers AI کافی نیست (خطای 10000). از Cloudflare Dashboard → Workers AI → Use REST API → Create a Workers AI API Token یک توکن جدید بسازید؛ یا برای همان Account مجوزهای Workers AI → Read و Workers AI → Edit را به API Token اضافه کنید. مجوز AI Gateway به‌تنهایی کافی نیست. سپس کلید جدید را در همین استودیو ذخیره و دوباره تست کنید.";
       } else if (authErrorCode === 9106) {
-        message = "Cloudflare توکن را معتبر نمی‌شناسد (9106). کلید را دوباره از بخش API Tokens بسازید و در ریشه جایگزین کنید.";
+        message = "Cloudflare توکن را معتبر نمی‌شناسد (خطای 9106). از بخش Workers AI → Use REST API یک API Token جدید بسازید و آن را در همین استودیو ذخیره کنید. مقدار توکن را در سایت یا گفتگو منتشر نکنید.";
       } else {
         const detail = cloudflareErrors.map((item) => item.message).filter(Boolean).join("؛ ") || raw.slice(0, 350).replace(/\s+/g, " ");
         message = "تست Cloudflare Workers AI ناموفق بود (HTTP " + response.status + "). " + detail;
