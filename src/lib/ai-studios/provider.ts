@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 import { db } from "@/lib/db";
 
 export type AiStudioKind = "IMAGE" | "THREE_D";
-export type AiStudioProtocol = "OPENAI_IMAGES_EDIT" | "CLOUDFLARE_WORKERS_AI" | "CUSTOM_3D_JSON";
+export type AiStudioProtocol = "OPENAI_IMAGES_EDIT" | "CLOUDFLARE_WORKERS_AI" | "PHOTOROOM_IMAGE_EDIT" | "CUSTOM_3D_JSON";
 
 type ProviderRecord = {
   id: string;
@@ -158,6 +158,23 @@ function normalizeStoredProvider(provider: ProviderRecord | null): ProviderRecor
   } catch {
     return provider;
   }
+
+  // Photoroom's native API is not OpenAI-compatible. Normalize old/manual
+  // entries to the official v2 account/test and edit endpoints.
+  if (parsed.hostname.toLowerCase() === "image-api.photoroom.com") {
+    const allowedPath = ["", "/", "/v2/edit", "/v2/account"].includes(parsed.pathname);
+    if (!allowedPath) return provider;
+    return {
+      ...provider,
+      providerName: "Photoroom Sandbox",
+      baseUrl: "https://image-api.photoroom.com",
+      model: provider.model || "photoroom-image-edit-v2",
+      testPath: "/v2/account",
+      generatePath: "/v2/edit",
+      protocol: "PHOTOROOM_IMAGE_EDIT",
+    };
+  }
+
   if (parsed.hostname.toLowerCase() !== "api.cloudflare.com") return provider;
 
   const match = /^\/client\/v4\/accounts\/([A-Za-z0-9_-]{16,64})(?:\/ai\/run(?:\/(.+))?)?\/?$/.exec(parsed.pathname);
