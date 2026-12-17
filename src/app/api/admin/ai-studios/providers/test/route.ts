@@ -164,7 +164,7 @@ export async function POST(req: NextRequest) {
     if (isCloudflareWorkersAI) {
       // Stage 1: verify the secret itself. Do not call the model schema with a
       // token that Cloudflare already considers inactive or invalid.
-      const accountMatch = /^\\/client\\/v4\\/accounts\\/([A-Za-z0-9_-]{16,64})$/.exec(new URL(provider.baseUrl).pathname);
+      const accountMatch = /^\/client\/v4\/accounts\/([A-Za-z0-9_-]{16,64})$/.exec(new URL(provider.baseUrl).pathname);
       const accountId = accountMatch?.[1] || "";
       const verification = await verifyCloudflareToken(key, accountId);
       if (!verification.valid) {
