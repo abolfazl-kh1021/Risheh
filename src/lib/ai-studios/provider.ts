@@ -28,10 +28,36 @@ export function encryptionKey(): Buffer {
   return createHash("sha256").update(secret, "utf8").digest();
 }
 
+/**
+ * Accept either a raw API token or a pasted HTTP authorization value.
+ * Admins frequently copy "Bearer <token>" or the complete
+ * "Authorization: Bearer <token>" header from provider documentation.
+ * Persist and send only the credential itself to avoid "Bearer Bearer ...".
+ */
+export function normalizeApiCredential(value: string): string {
+  let normalized = value.trim();
+  normalized = normalized.replace(/^authorization\\s*:\\s*/i, "");
+  normalized = normalized.replace(/^bearer\\s+/i, "");
+  normalized = normalized.trim();
+  if (
+    normalized.length >= 2 &&
+    ((normalized.startsWith('"') && normalized.endsWith('"')) ||
+      (normalized.startsWith("'") && normalized.endsWith("'")))
+  ) {
+    normalized = normalized.slice(1, -1).trim();
+  }
+  if (/[\\r\\n\\0]/.test(normalized)) {
+    throw new Error("کلید API شامل کاراکتر خط جدید یا کنترلی است؛ فقط خود Token را در فیلد API Key قرار دهید.");
+  }
+  if (!normalized) throw new Error("کلید API خالی است.");
+  return normalized;
+}
+
 export function encryptApiKey(value: string): string {
+  const normalized = normalizeApiCredential(value);
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", encryptionKey(), iv);
-  const encrypted = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+  const encrypted = Buffer.concat([cipher.update(normalized, "utf8"), cipher.final()]);
   const tag = cipher.getAuthTag();
   return ["v1", iv.toString("base64url"), tag.toString("base64url"), encrypted.toString("base64url")].join(".");
 }
@@ -43,10 +69,19 @@ export function decryptApiKey(value: string): string {
   }
   const decipher = createDecipheriv("aes-256-gcm", encryptionKey(), Buffer.from(ivText, "base64url"));
   decipher.setAuthTag(Buffer.from(tagText, "base64url"));
-  return Buffer.concat([
+  const decrypted = Buffer.concat([
     decipher.update(Buffer.from(encryptedText, "base64url")),
     decipher.final(),
   ]).toString("utf8");
+  // Normalize old rows at read time too, so no database migration or manual
+  // re-entry is needed for keys saved with a pasted Bearer header.
+  return normalizeApiCredential(decrypted);
+}
+
+export function isCloudflareGlobalApiKey(value: string): boolean {
+  // A Global API Key is a 37–45 character lowercase hex string and is NOT
+  // a Bearer API Token. It requires X-Auth-Email + X-Auth-Key instead.
+  return /^[a-f0-9]{37,45}$/.test(value);
 }
 
 function isPrivateIpv4(host: string): boolean {
