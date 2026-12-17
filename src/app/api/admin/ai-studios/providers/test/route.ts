@@ -204,7 +204,7 @@ export async function POST(req: NextRequest) {
       })() : null;
 
       if (!response.ok) {
-        const detail = account?.error || account?.message || raw.slice(0, 400).replace(/\\s+/g, " ").trim();
+        const detail = account?.error || account?.message || raw.slice(0, 400).replace(/\s+/g, " ").trim();
         const message = response.status === 401 || response.status === 403
           ? "Photoroom کلید API را نپذیرفت (HTTP " + response.status + "). کلید خام حساب را وارد کنید؛ سایت خودش پیشوند sandbox_ را برای تست رایگان اضافه می‌کند. مطمئن شوید کلید از داشبورد API Photoroom گرفته شده، نه رمز ورود حساب."
           : response.status === 402 || response.status === 429
