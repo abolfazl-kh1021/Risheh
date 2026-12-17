@@ -79,9 +79,9 @@ export function decryptApiKey(value: string): string {
 }
 
 export function isCloudflareGlobalApiKey(value: string): boolean {
-  // A Global API Key is a 37–45 character lowercase hex string and is NOT
-  // a Bearer API Token. It requires X-Auth-Email + X-Auth-Key instead.
-  return /^[a-f0-9]{37,45}$/.test(value);
+  // New Global API Keys use cfk_; older Global API Keys are 37–45 lowercase
+  // hexadecimal characters. Neither format is a Bearer API Token.
+  return value.startsWith("cfk_") || /^[a-f0-9]{37,45}$/.test(value);
 }
 
 function isPrivateIpv4(host: string): boolean {
