@@ -36,8 +36,8 @@ export function encryptionKey(): Buffer {
  */
 export function normalizeApiCredential(value: string): string {
   let normalized = value.trim();
-  normalized = normalized.replace(/^authorization\\s*:\\s*/i, "");
-  normalized = normalized.replace(/^bearer\\s+/i, "");
+  normalized = normalized.replace(/^authorization\s*:\s*/i, "");
+  normalized = normalized.replace(/^bearer\s+/i, "");
   normalized = normalized.trim();
   if (
     normalized.length >= 2 &&
@@ -46,7 +46,7 @@ export function normalizeApiCredential(value: string): string {
   ) {
     normalized = normalized.slice(1, -1).trim();
   }
-  if (/[\\r\\n\\0]/.test(normalized)) {
+  if (/[\r\n\0]/.test(normalized)) {
     throw new Error("کلید API شامل کاراکتر خط جدید یا کنترلی است؛ فقط خود Token را در فیلد API Key قرار دهید.");
   }
   if (!normalized) throw new Error("کلید API خالی است.");
