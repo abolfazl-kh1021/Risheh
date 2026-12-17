@@ -92,7 +92,10 @@ async function verifyCloudflareToken(token: string, accountId: string): Promise<
     const payload = await readJson(response);
     const tokenStatus = payload?.result?.status;
     const valid = response.ok && payload?.success === true && tokenStatus === "active";
-    const detail = (payload?.errors || [])
+    const detail = [
+      ...(payload?.errors || []),
+      ...(payload?.messages || []),
+    ]
       .map((item) => {
         const chain = Array.isArray((item as { error_chain?: Array<{ message?: string }> }).error_chain)
           ? (item as { error_chain?: Array<{ message?: string }> }).error_chain?.map((entry) => entry.message).filter(Boolean).join(" → ")
@@ -208,7 +211,7 @@ export async function POST(req: NextRequest) {
 
       // Only run token verification after the real model endpoint has failed.
       // This separates a bad token from wrong account scope/permissions.
-      const accountMatch = /^\\/client\\/v4\\/accounts\\/([A-Za-z0-9_-]{16,64})$/.exec(
+      const accountMatch = /^\/client\/v4\/accounts\/([A-Za-z0-9_-]{16,64})$/.exec(
         new URL(provider.baseUrl).pathname,
       );
       const accountId = accountMatch?.[1] || "";
