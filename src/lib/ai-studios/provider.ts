@@ -168,7 +168,7 @@ function normalizeStoredProvider(provider: ProviderRecord | null): ProviderRecor
       ...provider,
       providerName: "Photoroom Sandbox",
       baseUrl: "https://image-api.photoroom.com",
-      model: provider.model || "photoroom-image-edit-v2",
+      model: "photoroom-image-edit-v2",
       testPath: "/v2/account",
       generatePath: "/v2/edit",
       protocol: "PHOTOROOM_IMAGE_EDIT",
