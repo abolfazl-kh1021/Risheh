@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import {
   decryptApiKey,
+  isCloudflareGlobalApiKey,
   getAiStudioProvider,
   providerEndpoint,
   type AiStudioKind,
@@ -92,10 +93,14 @@ async function verifyCloudflareToken(token: string, accountId: string): Promise<
     const tokenStatus = payload?.result?.status;
     const valid = response.ok && payload?.success === true && tokenStatus === "active";
     const detail = (payload?.errors || [])
-      .map((item) => item.message)
-      .filter(Boolean)
+      .map((item) => {
+        const chain = Array.isArray((item as { error_chain?: Array<{ message?: string }> }).error_chain)
+          ? (item as { error_chain?: Array<{ message?: string }> }).error_chain?.map((entry) => entry.message).filter(Boolean).join(" → ")
+          : "";
+        return [item.code ? "Cloudflare code " + item.code : "", item.message || "", chain].filter(Boolean).join(": ");
+      })
       .join("؛ ")
-      .slice(0, 250);
+      .slice(0, 350);
 
     lastResult = {
       valid,
@@ -162,6 +167,14 @@ export async function POST(req: NextRequest) {
       new URL(provider.baseUrl).hostname.toLowerCase() === "api.cloudflare.com";
 
     if (isCloudflareWorkersAI) {
+      if (isCloudflareGlobalApiKey(key)) {
+        return await saveResult(
+          false,
+          "این مقدار با قالب Global API Key کلودفلر تشخیص داده شد، نه API Token. Global API Key را نمی‌توان با Authorization: Bearer استفاده کرد. در Cloudflare از بخش API Tokens یک User API Token با پیشوند cfut_ یا Account API Token با پیشوند cfat_ بسازید؛ یا اگر همین مقدار Global API Key است، باید احراز هویت جداگانه X-Auth-Email و X-Auth-Key پیاده‌سازی شود. برای امنیت، این استودیو عمداً فقط API Token را می‌پذیرد.",
+          400,
+        );
+      }
+
       // Stage 1: verify the secret itself. Do not call the model schema with a
       // token that Cloudflare already considers inactive or invalid.
       const accountMatch = /^\/client\/v4\/accounts\/([A-Za-z0-9_-]{16,64})$/.exec(new URL(provider.baseUrl).pathname);
@@ -172,7 +185,7 @@ export async function POST(req: NextRequest) {
           ? "کلید با پیشوند cfat_ شناسایی شد؛ این نوع باید با Account ID دقیق خودش در مسیر /accounts/{ACCOUNT_ID}/tokens/verify اعتبارسنجی شود."
           : verification.tokenType === "USER"
             ? "کلید با پیشوند cfut_ شناسایی شد؛ این نوع باید در مسیر /user/tokens/verify فعال باشد."
-            : "توکن قدیمی بدون پیشوند بود و هر دو مسیر اعتبارسنجی User و Account بررسی شدند.";
+            : "توکن بدون پیشوند تشخیص داده شد. اگر مقدار جدید را کپی کرده‌اید، مطمئن شوید به‌جای Global API Key یا متن کامل هدر، خود API Token را وارد کرده‌اید. هدر Bearer در نسخه جدید خودکار حذف می‌شود.";
         const message =
           "مرحله ۱ از ۲ ناموفق بود: Cloudflare خود Token را تأیید نکرد. " +
           tokenHint + " وضعیت: " + (verification.tokenStatus || "نامشخص") +
