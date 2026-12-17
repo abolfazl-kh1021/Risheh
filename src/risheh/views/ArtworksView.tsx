@@ -317,7 +317,7 @@ function ArtworkEditor({
         context.imageSmoothingQuality = "high";
         context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
 
-        for (const quality of [0.92, 0.86, 0.8, 0.74]) {
+        for (const quality of [0.94, 0.9, 0.86, 0.82]) {
           const output = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", quality));
           if (output && output.size <= 4 * 1024 * 1024) return output;
         }
