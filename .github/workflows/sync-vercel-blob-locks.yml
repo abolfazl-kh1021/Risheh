@@ -1,9 +1,10 @@
 name: Sync private Blob SDK lockfiles
 
 on:
-  push:
+  pull_request:
     branches:
-      - feature/admin-ai-api-studios-image-quality
+      - main
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: write
