@@ -36,9 +36,20 @@ async function loadImageSource(artworkId: string, index: number): Promise<Buffer
   if (match) {
     const asset = await db.imageStudioAsset.findUnique({
       where: { id: match[1] },
-      select: { artworkId: true, status: true, selectedVariant: true, originalFilePath: true, processedFilePath: true },
+      select: { artworkId: true, status: true, selectedVariant: true, originalFileId: true, processedFileId: true, originalFilePath: true, processedFilePath: true },
     });
     if (!asset || asset.artworkId !== artworkId || asset.status !== "APPROVED") return null;
+    const fileId = asset.selectedVariant === "ORIGINAL" ? asset.originalFileId : asset.processedFileId;
+    if (fileId) {
+      const stored = await db.studioBinaryAsset.findUnique({ where: { id: fileId }, select: { data: true, byteSize: true } });
+      if (stored && stored.byteSize <= MAX_SOURCE_BYTES) {
+        const bytes = Buffer.from(stored.data);
+        return bytes.length > 0 && bytes.length <= MAX_SOURCE_BYTES ? bytes : null;
+      }
+    }
+
+    // Backward compatibility for already-approved files uploaded before the
+    // internal storage migration. New uploads never take this branch.
     const filePath = asset.selectedVariant === "ORIGINAL" ? asset.originalFilePath : asset.processedFilePath;
     if (!filePath) return null;
     try {

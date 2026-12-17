@@ -28,17 +28,37 @@ export async function GET(req: NextRequest, context: { params: Promise<{ id: str
       )
     : asset.selectedVariant.toLowerCase();
 
-  const filePath = variant === "original" ? asset.originalFilePath : asset.processedFilePath;
-  if (!filePath) {
-    return NextResponse.json({ ok: false, error: "نسخه درخواستی تصویر هنوز آماده نیست." }, { status: 404 });
+  const fileId = variant === "original" ? asset.originalFileId : asset.processedFileId;
+  if (!fileId) return NextResponse.json({ ok: false, error: "نسخه درخواستی تصویر هنوز آماده نیست." }, { status: 404 });
+
+  // New uploads and processed outputs are served from Risheh's own database
+  // storage. Legacy ImageKit files remain readable during the migration period.
+  const stored = await db.studioBinaryAsset.findUnique({
+    where: { id: fileId },
+    select: { contentType: true, fileName: true, byteSize: true, data: true },
+  });
+  if (stored) {
+    return new Response(new Uint8Array(stored.data), {
+      status: 200,
+      headers: {
+        "Content-Type": stored.contentType,
+        "Content-Length": String(stored.byteSize),
+        "Content-Disposition": 'inline; filename="' + stored.fileName.replace(/["\\\\]/g, "") + '"',
+        "Cache-Control": asset.status === "APPROVED" ? "public, max-age=3600" : "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   }
+
+  const legacyPath = variant === "original" ? asset.originalFilePath : asset.processedFilePath;
+  if (!legacyPath) return NextResponse.json({ ok: false, error: "فایل تصویر پیدا نشد." }, { status: 404 });
   try {
-    const signed = createImageKitSignedUrl(filePath, 3600);
+    const signed = createImageKitSignedUrl(legacyPath, 3600);
     return NextResponse.redirect(signed, {
       headers: { "Cache-Control": "private, no-store, max-age=0" },
     });
   } catch (error) {
-    console.error("[image-studio] ImageKit signed URL generation failed:", error);
+    console.error("[image-studio] legacy ImageKit URL generation failed:", error);
     return NextResponse.json({ ok: false, error: "دریافت تصویر موقتاً ممکن نیست." }, { status: 503 });
   }
 }

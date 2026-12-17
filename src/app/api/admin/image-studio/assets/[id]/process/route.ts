@@ -1,0 +1,188 @@
+import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
+import sharp from "sharp";
+import { db } from "@/lib/db";
+import { getCurrentUser } from "@/lib/session";
+import { createImageKitSignedUrl } from "@/lib/image-studio/imagekit";
+import {
+  assertSafeDownloadUrl,
+  decryptApiKey,
+  getAiStudioProvider,
+  providerEndpoint,
+} from "@/lib/ai-studios/provider";
+
+export const runtime = "nodejs";
+export const maxDuration = 60;
+
+const MAX_RESULT_BYTES = 20 * 1024 * 1024;
+const DEFAULT_PROMPT = "Create a premium, photorealistic product catalogue image. Preserve the exact product, its shape, craftsmanship, colors, patterns, proportions and details. Remove the existing background and place the product on a clean, elegant neutral studio background with soft natural shadows. Do not add text, logos, props, ornaments or extra objects.";
+
+async function readImageResult(response: Response): Promise<Buffer> {
+  const type = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (type.startsWith("image/")) {
+    const bytes = Buffer.from(await response.arrayBuffer());
+    if (!bytes.length || bytes.length > MAX_RESULT_BYTES) throw new Error("حجم خروجی تصویر معتبر نیست.");
+    return bytes;
+  }
+
+  const json = await response.json().catch(() => null) as {
+    data?: Array<{ b64_json?: string; url?: string }>;
+    b64_json?: string;
+    image_base64?: string;
+    url?: string;
+  } | null;
+  const encoded = json?.data?.[0]?.b64_json || json?.b64_json || json?.image_base64;
+  if (encoded) {
+    const bytes = Buffer.from(encoded, "base64");
+    if (!bytes.length || bytes.length > MAX_RESULT_BYTES) throw new Error("حجم خروجی تصویر معتبر نیست.");
+    return bytes;
+  }
+  const outputUrl = json?.data?.[0]?.url || json?.url;
+  if (outputUrl) {
+    const safeUrl = await assertSafeDownloadUrl(outputUrl);
+    const imageResponse = await fetch(safeUrl, {
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!imageResponse.ok || !imageResponse.headers.get("content-type")?.toLowerCase().startsWith("image/")) {
+      throw new Error("دریافت فایل خروجی تصویر از سرویس‌دهنده ناموفق بود.");
+    }
+    const bytes = Buffer.from(await imageResponse.arrayBuffer());
+    if (!bytes.length || bytes.length > MAX_RESULT_BYTES) throw new Error("حجم خروجی تصویر معتبر نیست.");
+    return bytes;
+  }
+  throw new Error("پاسخ API تصویر، فایل یا فیلد استاندارد تصویر را برنگرداند.");
+}
+
+export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const admin = await getCurrentUser();
+  if (!admin || admin.role !== "ADMIN") return NextResponse.json({ ok: false, error: "دسترسی مدیریتی لازم است." }, { status: 403 });
+  const { id } = await context.params;
+  const body = await req.json().catch(() => null) as { prompt?: string } | null;
+  const asset = await db.imageStudioAsset.findUnique({ where: { id } });
+  if (!asset) return NextResponse.json({ ok: false, error: "تصویر در صف استودیو پیدا نشد." }, { status: 404 });
+  if (!["QUEUED", "FAILED"].includes(asset.status)) {
+    return NextResponse.json({ ok: false, error: "این تصویر در وضعیت قابل پردازش نیست." }, { status: 409 });
+  }
+  if (!asset.originalFileId) return NextResponse.json({ ok: false, error: "فایل اصلی تصویر در فضای داخلی ریشه پیدا نشد." }, { status: 404 });
+  let original = await db.studioBinaryAsset.findUnique({ where: { id: asset.originalFileId } });
+  if (!original && asset.originalFilePath) {
+    // Migrate an already-uploaded legacy ImageKit source into Risheh storage
+    // the first time the administrator processes it.
+    try {
+      const legacyUrl = createImageKitSignedUrl(asset.originalFilePath, 300);
+      const legacyResponse = await fetch(legacyUrl, {
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(20000),
+      });
+      const legacyType = (legacyResponse.headers.get("content-type") || "").split(";")[0].toLowerCase();
+      if (!legacyResponse.ok || !legacyType.startsWith("image/")) {
+        throw new Error("دریافت تصویر قدیمی از فضای ذخیره‌سازی قبلی ناموفق بود.");
+      }
+      const legacyBytes = Buffer.from(await legacyResponse.arrayBuffer());
+      if (!legacyBytes.length || legacyBytes.length > MAX_RESULT_BYTES) {
+        throw new Error("حجم تصویر قدیمی معتبر نیست.");
+      }
+      const newFileId = randomUUID();
+      await db.$transaction(async (tx) => {
+        await tx.studioBinaryAsset.create({
+          data: {
+            id: newFileId,
+            contentType: legacyType,
+            fileName: asset.id + "-original-legacy",
+            byteSize: legacyBytes.length,
+            data: legacyBytes,
+          },
+        });
+        await tx.imageStudioAsset.update({
+          where: { id },
+          data: { originalFileId: newFileId },
+        });
+      });
+      original = await db.studioBinaryAsset.findUnique({ where: { id: newFileId } });
+    } catch (error) {
+      return NextResponse.json({
+        ok: false,
+        error: error instanceof Error ? error.message : "مهاجرت تصویر قدیمی به فضای داخلی ریشه ناموفق بود.",
+      }, { status: 502 });
+    }
+  }
+  if (!original) return NextResponse.json({ ok: false, error: "فایل اصلی تصویر در فضای داخلی ریشه پیدا نشد." }, { status: 404 });
+
+  const provider = await getAiStudioProvider("IMAGE");
+  if (!provider) return NextResponse.json({ ok: false, error: "ابتدا API استودیوی تصویر را در همین پنل تنظیم و ذخیره کنید." }, { status: 409 });
+  if (provider.protocol !== "OPENAI_IMAGES_EDIT") return NextResponse.json({ ok: false, error: "پروتکل API انتخاب‌شده برای استودیوی تصویر پشتیبانی نمی‌شود." }, { status: 409 });
+
+  const prompt = (body?.prompt || DEFAULT_PROMPT).trim().slice(0, 3000);
+  try {
+    await db.imageStudioAsset.update({
+      where: { id },
+      data: { status: "PROCESSING", errorMessage: null, processingAttempts: { increment: 1 } },
+    });
+
+    const form = new FormData();
+    form.append("model", provider.model);
+    form.append("prompt", prompt);
+    form.append("response_format", "b64_json");
+    form.append("image", new Blob([new Uint8Array(original.data)], { type: original.contentType }), original.fileName || "product.webp");
+
+    const upstream = await fetch(providerEndpoint(provider.baseUrl, provider.generatePath), {
+      method: "POST",
+      headers: { Authorization: "Bearer " + decryptApiKey(provider.apiKeyEncrypted) },
+      body: form,
+      cache: "no-store",
+      redirect: "error",
+      signal: AbortSignal.timeout(50000),
+    });
+    if (!upstream.ok) {
+      const detail = (await upstream.text().catch(() => "")).slice(0, 500).replace(/\s+/g, " ");
+      throw new Error("سرویس تصویر با HTTP " + upstream.status + " پاسخ داد. " + detail);
+    }
+    const result = await readImageResult(upstream);
+    const normalized = await sharp(result, { failOn: "error", limitInputPixels: 40000 * 40000 })
+      .rotate()
+      .resize(4096, 4096, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 95, effort: 5 })
+      .toBuffer();
+    if (!normalized.length || normalized.length > MAX_RESULT_BYTES) throw new Error("حجم تصویر نهایی از حد مجاز بیشتر است.");
+
+    const fileId = randomUUID();
+    await db.$transaction(async (tx) => {
+      await tx.studioBinaryAsset.create({
+        data: {
+          id: fileId,
+          contentType: "image/webp",
+          fileName: id + "-processed.webp",
+          byteSize: normalized.length,
+          data: normalized,
+        },
+      });
+      await tx.imageStudioAsset.update({
+        where: { id },
+        data: {
+          processedFileId: fileId,
+          processedFilePath: "/api/image-studio/assets/" + id + "/image?variant=processed",
+          processedBytes: normalized.length,
+          status: "READY_FOR_REVIEW",
+          selectedVariant: "PROCESSED",
+          errorMessage: null,
+        },
+      });
+    });
+    return NextResponse.json({
+      ok: true,
+      status: "READY_FOR_REVIEW",
+      processedUrl: "/api/image-studio/assets/" + id + "/image?variant=processed",
+      message: "خروجی استودیوی تصویر تولید شد و برای بازبینی شما آماده است.",
+    }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "تولید تصویر ناموفق بود.";
+    await db.imageStudioAsset.update({
+      where: { id },
+      data: { status: "FAILED", errorMessage: message.slice(0, 1000) },
+    }).catch(() => undefined);
+    return NextResponse.json({ ok: false, error: message }, { status: 502 });
+  }
+}

@@ -681,3 +681,38 @@ model ImageStudioAsset {
   @@index([status, claimedAt])
   @@map("image_studio_assets")
 }
+
+
+/// Encrypted, administrator-managed API settings for each AI studio.
+model AiStudioProvider {
+  id               String   @id
+  studio           String   @unique // IMAGE | THREE_D
+  providerName     String
+  baseUrl          String
+  model            String
+  apiKeyEncrypted  String
+  testPath         String   @default("/v1/models")
+  generatePath     String
+  protocol         String   @default("OPENAI_IMAGES_EDIT")
+  lastTestedAt     DateTime?
+  lastTestStatus   String?
+  lastTestMessage  String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("ai_studio_providers")
+}
+
+/// Binary file storage owned by Risheh. New studio uploads and generated
+/// image/GLB files are stored here instead of ImageKit.
+model StudioBinaryAsset {
+  id         String   @id
+  contentType String
+  fileName   String
+  byteSize   Int
+  data       Bytes
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("studio_binary_assets")
+}

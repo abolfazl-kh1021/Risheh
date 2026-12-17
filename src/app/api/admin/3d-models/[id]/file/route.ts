@@ -17,6 +17,25 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
   if (!model || model.generationMethod !== "IMAGE_TO_3D" || !model.modelUrl || !model.modelFileId) {
     return new Response("Not found", { status: 404 });
   }
+
+  const stored = await db.studioBinaryAsset.findUnique({
+    where: { id: model.modelFileId },
+    select: { data: true, byteSize: true, fileName: true },
+  });
+  if (stored) {
+    return new Response(new Uint8Array(stored.data), {
+      status: 200,
+      headers: {
+        "Content-Type": "model/gltf-binary",
+        "Content-Length": String(stored.byteSize),
+        "Content-Disposition": 'inline; filename="' + stored.fileName.replace(/["\\\\]/g, "") + '"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  }
+
+  // Read-only compatibility for models uploaded before internal DB storage.
   try {
     const upstream = await fetch(createImageKitSignedUrl(model.modelUrl, 300), { cache: "no-store", signal: AbortSignal.timeout(60000) });
     if (!upstream.ok || !upstream.body) return new Response("GLB unavailable", { status: 502 });

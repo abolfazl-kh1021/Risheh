@@ -137,6 +137,8 @@ export async function loadProductImage(src: string, origin?: string): Promise<Bu
     const asset = await db.imageStudioAsset.findUnique({
       where: { id: studio[1] },
       select: {
+        originalFileId: true,
+        processedFileId: true,
         originalFilePath: true,
         processedFilePath: true,
         selectedVariant: true,
@@ -150,11 +152,20 @@ export async function loadProductImage(src: string, origin?: string): Promise<Bu
     // has a processed path; otherwise safely fall back to ORIGINAL.
     const canUseSelectedVariant = asset.status === "READY_FOR_REVIEW" || asset.status === "APPROVED";
     const wantsProcessed = canUseSelectedVariant && asset.selectedVariant.toLowerCase() === "processed";
+    const fileId = wantsProcessed
+      ? asset.processedFileId || asset.originalFileId
+      : asset.originalFileId || asset.processedFileId;
+    if (fileId) {
+      const stored = await db.studioBinaryAsset.findUnique({ where: { id: fileId }, select: { data: true } });
+      if (stored?.data) return assertSupportedImage(Buffer.from(stored.data), "internal Risheh image storage");
+    }
+
+    // Existing legacy ImageKit assets remain readable until migrated. New
+    // uploads and generated files are saved in StudioBinaryAsset instead.
     const filePath = wantsProcessed
       ? asset.processedFilePath || asset.originalFilePath
       : asset.originalFilePath || asset.processedFilePath;
-
-    if (!filePath) throw new Error("فایل اصلی یا پردازش‌شده تصویر هنوز در ImageKit آماده نیست.");
+    if (!filePath) throw new Error("فایل اصلی یا پردازش‌شده تصویر در فضای ریشه پیدا نشد.");
     return fetchBytes(createImageKitSignedUrl(filePath, 600));
   }
 

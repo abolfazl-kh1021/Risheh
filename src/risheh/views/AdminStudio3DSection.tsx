@@ -2,13 +2,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { MSymbol } from "@/components/icons";
+import { StudioApiSettings } from "@/components/admin/StudioApiSettings";
 import { faDateTime } from "@/lib/fa";
 import type { AppData, ArtworkDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 
-type Props = { data: AppData; refresh: () => void };
-type SetupStatus = { imageKitReady: boolean; agentTokenReady: boolean };
+type Props = { data: AppData; refresh: () => void; navigate: (to: string) => void };
 type ModelRow = {
   id: string;
   productId: string;
@@ -40,7 +40,7 @@ const STATUS: Record<string, { title: string; className: string }> = {
   FAILED: { title: "ناموفق", className: "bg-error-container text-on-error-container" },
 };
 
-export function AdminStudio3DSection({ data, refresh }: Props) {
+export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
   const { toast } = useToast();
   const products = useMemo(
     () => data.artworks.filter((artwork) => artwork.status === "PUBLISHED" && artwork.seller.planId === "gold"),
@@ -50,7 +50,6 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
   const [selected, setSelected] = useState<ArtworkDTO | null>(null);
   const [imageIndex, setImageIndex] = useState(0);
   const [models, setModels] = useState<ModelRow[]>([]);
-  const [setup, setSetup] = useState<SetupStatus>({ imageKitReady: false, agentTokenReady: false });
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<ModelRow | null>(null);
@@ -77,7 +76,6 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
       const json = await response.json();
       if (response.ok && json.ok) {
         setModels(json.models as ModelRow[]);
-        if (json.configuration) setSetup(json.configuration as SetupStatus);
       }
     } catch (error) {
       console.error("[admin-3d] refresh failed", error);
@@ -124,6 +122,29 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
     }
   };
 
+  const retryGeneration = async (model: ModelRow) => {
+    setBusy(true);
+    try {
+      const response = await fetch("/api/admin/3d-models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: model.productId, imageIndex: model.imageIndex }),
+      });
+      const json = await response.json();
+      if (!response.ok || !json.ok) {
+        toast({ title: "تولید مجدد ناموفق بود", description: json.error || "خطای نامشخص", variant: "destructive" });
+        return;
+      }
+      toast({ title: "نسخه جدید ساخته شد", description: json.message });
+      await reload(model.productId);
+      refresh();
+    } catch {
+      toast({ title: "خطای ارتباط", description: "ارتباط با API برقرار نشد.", variant: "destructive" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const act = async (model: ModelRow, action: string, rejectionReason?: string) => {
     try {
       const response = await fetch("/api/admin/3d-models/" + model.id, {
@@ -165,40 +186,13 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
           <div className="min-w-0">
             <h2 className="font-headline-sm font-bold text-primary">استودیوی هوشمند مدل سه‌بعدی</h2>
             <p className="mt-1 text-xs leading-6 text-on-surface-variant">
-              تصویر واقعی محصول را انتخاب کنید. Notebook خصوصی Google Colab مدل Stable Fast 3D را روی GPU تولید می‌کند و فایل GLB خصوصی را به ریشه برمی‌گرداند؛ مدل آماده پس از بازبینی شما منتشر می‌شود. Powered by Stability AI.
+              تصویر محصول را انتخاب کنید. ریشه مستقیماً با API هوش مصنوعی تنظیم‌شده ارتباط می‌گیرد، فایل GLB را در فضای داخلی خود ذخیره می‌کند و خروجی آماده را برای بازبینی شما نمایش می‌دهد.
             </p>
-            <a
-              href="https://colab.research.google.com/github/abolfazl-kh1021/Risheh/blob/feature/storefront-disputes-gold-360/colab/Risheh_Private_Stable_Fast_3D.ipynb"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-2 inline-flex items-center gap-2 rounded-xl border border-secondary/30 bg-surface-container-low px-3 py-2 text-[11px] font-bold text-secondary hover:bg-secondary/10"
-            >
-              باز کردن Notebook خصوصی در Google Colab
-              <MSymbol name="open_in_new" size={15} />
-            </a>
           </div>
-        </div>
-        <div className="mt-3 flex flex-wrap gap-2 text-[10px]">
-          <span className="rounded-full bg-surface-container px-2.5 py-1 text-on-surface-variant">بدون قالب آماده</span>
-          <span className="rounded-full bg-surface-container px-2.5 py-1 text-on-surface-variant">پردازش GPU رایگان با سهمیه محدود</span>
-          <span className="rounded-full bg-surface-container px-2.5 py-1 text-on-surface-variant">ذخیرهٔ خصوصی GLB در ImageKit</span>
         </div>
       </section>
 
-      {(!setup.imageKitReady || !setup.agentTokenReady) && (
-        <section className="rounded-2xl border border-error/25 bg-error-container/40 p-4">
-          <div className="flex items-start gap-2">
-            <MSymbol name="warning" size={20} className="text-error" />
-            <div className="flex-1">
-              <b className="text-xs text-on-error-container">تنظیمات لازم برای تولید کامل نیست</b>
-              <ul className="mt-2 list-disc space-y-1 pr-4 text-[11px] leading-5 text-on-error-container">
-                {!setup.imageKitReady && <li>در Vercel متغیرهای IMAGEKIT_PUBLIC_KEY، IMAGEKIT_PRIVATE_KEY و IMAGEKIT_URL_ENDPOINT را برای Preview و Production مقداردهی کنید.</li>}
-                {!setup.agentTokenReady && <li>در Vercel متغیر IMAGE_STUDIO_AGENT_TOKEN را تنظیم کنید و همان مقدار را در Secret با نام RISHEH_AGENT_TOKEN در Colab ذخیره کنید.</li>}
-              </ul>
-            </div>
-          </div>
-        </section>
-      )}
+      <StudioApiSettings studio="THREE_D" title="استودیوی مدل سه‌بعدی" />
       <section className="rounded-2xl bg-surface-container-lowest p-4 shadow-sm">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 font-bold text-primary">
@@ -266,7 +260,7 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
                 {busy ? "در حال ثبت درخواست…" : hasActiveJob ? "برای این محصول کاری در جریان است" : "تولید مدل سه‌بعدی از همین تصویر"}
               </button>
               <p className="mt-3 text-[10px] leading-5 text-outline">
-                با فشردن این دکمه، عکس برای Notebook خصوصی Colab در صف قرار می‌گیرد. سپس باید Notebook را باز کنید و سلول «پردازش یک درخواست» را اجرا کنید.
+                با فشردن این دکمه، تصویر به API انتخاب‌شده ارسال می‌شود. در صورت موفقیت، فایل GLB در همین صفحه برای پیش‌نمایش، تأیید و انتشار قرار می‌گیرد.
               </p>
             </div>
             <div className="rounded-2xl bg-surface-container-low p-3">
@@ -304,7 +298,7 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
                       {(model.status === "PENDING" || model.status === "PROCESSING") && (
                         <div className="mt-3">
                           <div className="mb-1 flex justify-between text-[10px] text-on-surface-variant">
-                            <span>{model.status === "PENDING" ? "در انتظار دریافت توسط Notebook خصوصی Colab" : "پیشرفت پردازش"}</span>
+                            <span>{model.status === "PENDING" ? "در انتظار شروع درخواست" : "پیشرفت پردازش"}</span>
                             <span>{progress}٪</span>
                           </div>
                           <div className="h-2 overflow-hidden rounded-full bg-surface-container">
@@ -319,6 +313,7 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
                         <p className="mt-2 rounded-lg bg-error-container/70 p-2 text-[10px] leading-5 text-on-error-container">{model.rejectionReason}</p>
                       )}
                       <div className="mt-3 flex flex-wrap gap-1.5">
+                        <button onClick={() => navigate("product/" + model.productId)} className="rounded-lg border border-secondary/40 bg-secondary/5 px-2.5 py-2 text-[10px] font-bold text-secondary">جزئیات محصول</button>
                         {model.hasModel && (
                           <>
                             <button onClick={() => setPreview(model.id)} className="rounded-lg bg-surface-container px-2.5 py-2 text-[10px] font-bold text-primary">پیش‌نمایش ۳۶۰ درجه</button>
@@ -339,7 +334,7 @@ export function AdminStudio3DSection({ data, refresh }: Props) {
                           <button onClick={() => void act(model, "unpublish")} className="rounded-lg bg-surface-container px-3 py-2 text-[10px] font-bold text-primary">توقف انتشار</button>
                         )}
                         {model.status === "FAILED" && (
-                          <button onClick={() => void act(model, "retry")} className="rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary">تلاش مجدد</button>
+                          <button onClick={() => void retryGeneration(model)} className="rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary">تلاش مجدد</button>
                         )}
                         {["FAILED", "REJECTED"].includes(model.status) && (
                           <button onClick={() => void remove(model)} className="rounded-lg bg-error-container px-3 py-2 text-[10px] font-bold text-on-error-container">حذف نسخه</button>

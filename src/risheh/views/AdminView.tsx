@@ -230,9 +230,9 @@ export function AdminView({ data, navigate, refresh }: Props) {
 
           {section === "plans" && <AdminPlansSection data={data} refresh={refresh} />}
 
-          {section === "studio3d" && <AdminStudio3DSection data={data} refresh={refresh} />}
+          {section === "studio3d" && <AdminStudio3DSection data={data} refresh={refresh} navigate={navigate} />}
 
-          {section === "imageStudio" && <AdminImageStudioSection />}
+          {section === "imageStudio" && <AdminImageStudioSection navigate={navigate} />}
 
           {section === "transactions" && (
             <section className="bg-surface-container-lowest rounded-2xl elevation-1 p-4">
