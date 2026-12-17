@@ -46,7 +46,7 @@ const DEFAULTS: Record<Studio, ProviderForm> = {
 const inputClass = "w-full rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-2.5 text-xs text-primary outline-none focus:border-secondary";
 const labelClass = "mb-1.5 block text-[11px] font-bold text-on-surface-variant";
 
-export function StudioApiSettings({ studio, title }: { studio: Studio; title: string }) {
+export function StudioApiSettings({ studio, title, onTestSuccess }: { studio: Studio; title: string; onTestSuccess?: () => void }) {
   const [form, setForm] = useState<ProviderForm>(DEFAULTS[studio]);
   const [saved, setSaved] = useState<SavedState>({});
   const [loading, setLoading] = useState(true);
@@ -176,6 +176,7 @@ export function StudioApiSettings({ studio, title }: { studio: Studio; title: st
         message: json.message || "اتصال برقرار است.",
         previewUrl: typeof json.processedUrl === "string" ? json.processedUrl : undefined,
       });
+      if (typeof json.processedUrl === "string") onTestSuccess?.();
     } catch (error) {
       setSaved((current) => ({ ...current, lastTestStatus: "FAILED" }));
       setResult({ ok: false, message: error instanceof Error ? error.message : "ارتباط با API برقرار نشد." });
