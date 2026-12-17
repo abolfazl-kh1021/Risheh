@@ -175,30 +175,12 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Stage 1: verify the secret itself. Do not call the model schema with a
-      // token that Cloudflare already considers inactive or invalid.
-      const accountMatch = /^\/client\/v4\/accounts\/([A-Za-z0-9_-]{16,64})$/.exec(new URL(provider.baseUrl).pathname);
-      const accountId = accountMatch?.[1] || "";
-      const verification = await verifyCloudflareToken(key, accountId);
-      if (!verification.valid) {
-        const tokenHint = verification.tokenType === "ACCOUNT"
-          ? "کلید با پیشوند cfat_ شناسایی شد؛ این نوع باید با Account ID دقیق خودش در مسیر /accounts/{ACCOUNT_ID}/tokens/verify اعتبارسنجی شود."
-          : verification.tokenType === "USER"
-            ? "کلید با پیشوند cfut_ شناسایی شد؛ این نوع باید در مسیر /user/tokens/verify فعال باشد."
-            : "توکن بدون پیشوند تشخیص داده شد. اگر مقدار جدید را کپی کرده‌اید، مطمئن شوید به‌جای Global API Key یا متن کامل هدر، خود API Token را وارد کرده‌اید. هدر Bearer در نسخه جدید خودکار حذف می‌شود.";
-        const message =
-          "مرحله ۱ از ۲ ناموفق بود: Cloudflare خود Token را تأیید نکرد. " +
-          tokenHint + " وضعیت: " + (verification.tokenStatus || "نامشخص") +
-          "؛ HTTP " + verification.status +
-          (verification.detail ? "؛ " + verification.detail : "") +
-          ". اگر از Account API Token استفاده کرده‌اید، مطمئن شوید Account ID واردشده متعلق به همان حسابی است که Token در آن ساخته شده است. مقدار Token را بدون فاصله ابتدا/انتها در فیلد API Key ذخیره کنید؛ از Global API Key به‌عنوان Bearer Token استفاده نکنید.";
-        return await saveResult(false, message, verification.status);
-      }
-
-      // Stage 2: use the exact account/model endpoint saved for this provider.
-      // A token can be active but still lack access to this account's Workers AI.
-      const url = providerEndpoint(provider.baseUrl, provider.testPath);
-      const response = await fetch(url, {
+      // First test the actual Workers AI permission needed by this studio.
+      // Cloudflare documents this model-schema endpoint as requiring Workers AI
+      // Read (or Write). A separate token-verify endpoint must not block a
+      // working model token with an unrelated verification failure.
+      const schemaUrl = providerEndpoint(provider.baseUrl, provider.testPath);
+      const schemaResponse = await fetch(schemaUrl, {
         method: "GET",
         headers: {
           Authorization: "Bearer " + key,
@@ -208,38 +190,73 @@ export async function POST(req: NextRequest) {
         redirect: "error",
         signal: AbortSignal.timeout(10000),
       });
-      const payload = await readJson(response);
-      const cloudflareErrors = payload?.errors || [];
-      const authErrorCode = cloudflareErrors.find(
-        (item) => item.code === 10000 || item.code === 9106,
-      )?.code;
-      const success = response.ok && payload?.success === true && Boolean(payload.result);
+      const schemaPayload = await readJson(schemaResponse);
+      const schemaSuccess =
+        schemaResponse.ok &&
+        schemaPayload?.success === true &&
+        Boolean(schemaPayload.result?.input || schemaPayload.result?.output);
 
-      if (success) {
+      if (schemaSuccess) {
         return await saveResult(
           true,
-          "مرحله ۱ موفق: خود Token در Cloudflare فعال است. مرحله ۲ موفق: همین Token به Schema مدل " +
-            provider.model + " در Account تنظیم‌شده دسترسی دارد. اکنون می‌توانید یک تصویر آزمایشی پردازش کنید.",
-          response.status,
+          "اتصال واقعی به Workers AI موفق است. توکن به Schema مدل " +
+            provider.model +
+            " در Account انتخاب‌شده دسترسی دارد؛ اکنون می‌توانید یک تصویر آزمایشی تولید/ویرایش کنید.",
+          schemaResponse.status,
         );
       }
 
-      if (authErrorCode === 10000 || response.status === 401 || response.status === 403) {
+      // Only run token verification after the real model endpoint has failed.
+      // This separates a bad token from wrong account scope/permissions.
+      const accountMatch = /^\\/client\\/v4\\/accounts\\/([A-Za-z0-9_-]{16,64})$/.exec(
+        new URL(provider.baseUrl).pathname,
+      );
+      const accountId = accountMatch?.[1] || "";
+      const verification = await verifyCloudflareToken(key, accountId);
+
+      const issues = [
+        ...(schemaPayload?.errors || []),
+        ...(schemaPayload?.messages || []),
+      ];
+      const schemaDetail = issues
+        .map((item) => {
+          const chain = Array.isArray((item as { error_chain?: Array<{ message?: string }> }).error_chain)
+            ? (item as { error_chain?: Array<{ message?: string }> }).error_chain?.map((entry) => entry.message).filter(Boolean).join(" → ")
+            : "";
+          return [
+            item.code ? "Cloudflare code " + item.code : "",
+            item.message || "",
+            chain,
+          ].filter(Boolean).join(": ");
+        })
+        .join("؛ ")
+        .slice(0, 400) || "Cloudflare برای Schema مدل پاسخ موفق نداد.";
+
+      if (verification.valid) {
         const message =
-          "مرحله ۱ موفق: خود Token معتبر و فعال است (" + verification.tokenType + "). بنابراین مشکل از کپی یا انقضای Token نیست. " +
-          "مرحله ۲ ناموفق: این Token به مدل Workers AI در Account مشخص‌شده دسترسی ندارد. Account ID را با همان Accountی که Token به آن Scope شده تطبیق دهید و بررسی کنید Workers AI → Read و Workers AI → Edit فعال باشند. " +
-          "اگر Token از نوع cfat_ است، حتماً Account API Token همان Account را استفاده کنید؛ اگر cfut_ است، مطمئن شوید User Token اجازه دسترسی به همان Account را دارد. مجوز AI Gateway به‌تنهایی کافی نیست. قبل از ساخت Token جدید، Scope و Permission توکن موجود را اصلاح کنید.";
-        return await saveResult(false, message, response.status);
+          "خود Token معتبر و فعال است (" + verification.tokenType + ")، اما درخواست واقعی مدل شکست خورد. " +
+          "HTTP " + schemaResponse.status + "؛ " + schemaDetail +
+          ". چون Verify Token موفق است، ساخت Token جدید لازم نیست. Account ID را با Account انتخاب‌شده در Cloudflare تطبیق دهید و مطمئن شوید مجوز Workers AI → Read برای همان Account فعال است. اگر خطای Invalid request headers باقی ماند، مقدار Token را بدون Bearer در فیلد ذخیره کنید و شناسه Ray را برای پشتیبانی Cloudflare نگه دارید.";
+        const ray = schemaResponse.headers.get("cf-ray");
+        return await saveResult(false, message + (ray ? " Cloudflare Ray ID: " + ray : ""), schemaResponse.status);
       }
 
-      const detail = cloudflareErrors
-        .map((item) => item.message)
-        .filter(Boolean)
-        .join("؛ ") || "Cloudflare پاسخ موفق برای Schema مدل برنگرداند.";
+      const tokenHint = verification.tokenType === "ACCOUNT"
+        ? "کلید cfat_ از نوع Account API Token است و با endpoint مختص همان Account بررسی شد."
+        : verification.tokenType === "USER"
+          ? "کلید cfut_ از نوع User API Token است و با endpoint User بررسی شد."
+          : "توکن قدیمی بدون پیشوند بود و مسیرهای Verify کاربر و Account بررسی شدند.";
+      const verifyDetail = verification.detail || "جزئیات Verify در دسترس نبود.";
+      const verifyMessage =
+        "دسترسی مستقیم به مدل موفق نشد (HTTP " + schemaResponse.status + "؛ " + schemaDetail +
+        "). اعتبارسنجی جداگانه توکن نیز موفق نشد (HTTP " + verification.status +
+        "؛ " + verifyDetail + "). " + tokenHint +
+        " این نتیجه به‌تنهایی نشانه تحریم جغرافیایی نیست؛ ابتدا باید پاسخ خام دو endpoint و Cloudflare Ray ID بررسی شود.";
+      const ray = schemaResponse.headers.get("cf-ray");
       return await saveResult(
         false,
-        "Token فعال است، اما بررسی دسترسی مدل ناموفق بود (HTTP " + response.status + "): " + detail,
-        response.status,
+        verifyMessage + (ray ? " Cloudflare Ray ID: " + ray : ""),
+        schemaResponse.status,
       );
     }
 
