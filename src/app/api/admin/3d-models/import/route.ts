@@ -157,13 +157,11 @@ export async function POST(req: NextRequest) {
   if (active) return NextResponse.json({ ok: false, error: "برای این محصول یک عملیات سه‌بعدی در حال اجراست." }, { status: 409 });
 
   const blobPathname = "risheh/studio/3d-models/" + fileId + "/tripo-model.glb";
-  let blobExists = false;
   try {
     const blob = await get(blobPathname, { access: "private" });
     if (!blob || blob.statusCode !== 200 || !blob.stream) {
       return NextResponse.json({ ok: false, error: "فایل بارگذاری‌شده در فضای خصوصی ریشه پیدا نشد؛ بارگذاری را دوباره انجام بده." }, { status: 404 });
     }
-    blobExists = true;
     const bytes = Buffer.from(await new Response(blob.stream).arrayBuffer());
     if (!bytes.length || bytes.length > MAX_GLB_BYTES) {
       await del(blobPathname).catch(() => undefined);
@@ -248,7 +246,6 @@ export async function POST(req: NextRequest) {
       return created;
     });
 
-    blobExists = false;
     return NextResponse.json({
       ok: true,
       id: row.id,
