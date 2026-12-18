@@ -9,7 +9,7 @@ import { uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MAX_GLB_BYTES = 45 * 1024 * 1024;
+const MAX_GLB_BYTES = 100 * 1024 * 1024;
 const GLB_MAGIC = 0x46546c67;
 const JSON_CHUNK = 0x4e4f534a;
 const BIN_CHUNK = 0x004e4942;
@@ -164,12 +164,12 @@ export async function POST(req: NextRequest) {
     }
     if (typeof blob.blob.size === "number" && blob.blob.size > MAX_GLB_BYTES) {
       await del(blobPathname).catch(() => undefined);
-      return NextResponse.json({ ok: false, error: "حجم فایل ذخیره‌شده از سقف ۴۵ مگابایت بیشتر است." }, { status: 413 });
+      return NextResponse.json({ ok: false, error: "حجم فایل ذخیره‌شده از سقف ۱۰۰ مگابایت بیشتر است." }, { status: 413 });
     }
     const bytes = Buffer.from(await new Response(blob.stream).arrayBuffer());
     if (!bytes.length || bytes.length > MAX_GLB_BYTES) {
       await del(blobPathname).catch(() => undefined);
-      return NextResponse.json({ ok: false, error: "حجم فایل باید بیشتر از صفر و حداکثر ۴۵ مگابایت باشد." }, { status: 413 });
+      return NextResponse.json({ ok: false, error: "حجم فایل باید بیشتر از صفر و حداکثر ۱۰۰ مگابایت باشد." }, { status: 413 });
     }
 
     let stats: GlbStats;
