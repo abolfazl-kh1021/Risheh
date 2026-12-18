@@ -109,17 +109,24 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
     setResult({ ok: true, message: "تنظیمات رسمی Knockout به‌صورت خودکار تکمیل شد؛ فقط API Key را وارد و ذخیره کن." });
   };
 
-  const usePhotoroomSandbox = () => {
-    setForm({ ...DEFAULTS.IMAGE });\n    onProviderChange?.("IMAGE");
-    setSaved((current) => ({
-      ...current,
-      lastTestStatus: null,
-      lastTestMessage: null,
-    }));
-    setResult({
-      ok: true,
-      message: "تنظیمات Photoroom Sandbox آماده شد. کلید API را وارد و تنظیمات را ذخیره کنید؛ سایت پیشوند sandbox_ را خودکار اضافه می‌کند.",
-    });
+  const usePhotoroomSandbox = async () => {
+    setForm({ ...DEFAULTS.IMAGE });
+    onProviderChange?.("IMAGE");
+    setResult({ ok: true, message: "تنظیمات Photoroom Sandbox آماده می‌شود…" });
+    try {
+      const response = await fetch("/api/admin/ai-studios/providers?studio=IMAGE", { cache: "no-store" });
+      const json = await response.json();
+      if (response.ok && json.ok && json.provider) {
+        const p = json.provider;
+        setSaved({ hasApiKey: p.hasApiKey, protocol: p.protocol as ProviderProtocol, lastTestAt: p.lastTestedAt, lastTestStatus: p.lastTestStatus, lastTestMessage: p.lastTestMessage });
+      } else {
+        setSaved({});
+      }
+      setResult({ ok: true, message: "تنظیمات Photoroom Sandbox آماده شد. کلید API را وارد و ذخیره کن؛ پیشوند sandbox_ خودکار اضافه می‌شود." });
+    } catch {
+      setSaved({});
+      setResult({ ok: false, message: "دریافت وضعیت کلید قبلی Photoroom ممکن نشد؛ برای ذخیره مجدد، کلید را وارد کن." });
+    }
   };
 
   const update = (key: keyof ProviderForm, value: string) => {
