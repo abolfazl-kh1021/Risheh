@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
+import { del, get } from "@vercel/blob";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { checkProduct3dEligibility } from "@/lib/3d/permissions";
@@ -100,24 +101,35 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "دسترسی مدیریتی لازم است." }, { status: 403 });
   }
 
-  let form: FormData;
-  try {
-    form = await req.formData();
-  } catch {
-    return NextResponse.json({ ok: false, error: "فرم بارگذاری فایل قابل خواندن نیست." }, { status: 400 });
+  const body = await req.json().catch(() => null) as {
+    productId?: string;
+    imageIndex?: number;
+    modelId?: string;
+    fileId?: string;
+  } | null;
+  const productId = String(body?.productId || "").trim();
+  const modelId = String(body?.modelId || "").trim();
+  const fileId = String(body?.fileId || "").trim();
+  const imageIndex = Number(body?.imageIndex);
+  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+  if (!productId || !uuidPattern.test(modelId) || !uuidPattern.test(fileId) ||
+      !Number.isInteger(imageIndex) || imageIndex < 0) {
+    return NextResponse.json({ ok: false, error: "اطلاعات نهایی‌سازی فایل معتبر نیست." }, { status: 400 });
   }
 
-  const productId = String(form.get("productId") || "").trim();
-  const imageIndex = Number(form.get("imageIndex") ?? 0);
-  const file = form.get("file");
-  if (!productId) return NextResponse.json({ ok: false, error: "محصول انتخاب نشده است." }, { status: 400 });
-  if (!(file instanceof File)) return NextResponse.json({ ok: false, error: "فایل GLB را انتخاب کن." }, { status: 400 });
-  if (!file.name.toLowerCase().endsWith(".glb")) return NextResponse.json({ ok: false, error: "فقط فایل با پسوند .glb پذیرفته می‌شود." }, { status: 400 });
-  if (!file.size || file.size > MAX_GLB_BYTES) {
-    return NextResponse.json({ ok: false, error: "حجم فایل باید بیشتر از صفر و حداکثر ۴۵ مگابایت باشد." }, { status: 413 });
-  }
-  if (!Number.isInteger(imageIndex) || imageIndex < 0) {
-    return NextResponse.json({ ok: false, error: "شماره تصویر مرجع معتبر نیست." }, { status: 400 });
+  const existingModel = await db.product3DModel.findUnique({
+    where: { id: modelId },
+    select: { id: true, productId: true, modelFileId: true, status: true, version: true },
+  });
+  if (existingModel) {
+    if (existingModel.productId !== productId || existingModel.modelFileId !== fileId) {
+      return NextResponse.json({ ok: false, error: "شناسه مدل قبلاً برای فایل دیگری استفاده شده است." }, { status: 409 });
+    }
+    return NextResponse.json({
+      ok: true, id: existingModel.id, version: existingModel.version, status: existingModel.status,
+      message: "این مدل قبلاً وارد ریشه شده است.",
+    }, { headers: { "Cache-Control": "no-store" } });
   }
 
   const eligibility = await checkProduct3dEligibility(productId);
@@ -144,34 +156,32 @@ export async function POST(req: NextRequest) {
   });
   if (active) return NextResponse.json({ ok: false, error: "برای این محصول یک عملیات سه‌بعدی در حال اجراست." }, { status: 409 });
 
-  const bytes = Buffer.from(await file.arrayBuffer());
-  if (bytes.length !== file.size || bytes.length > MAX_GLB_BYTES) {
-    return NextResponse.json({ ok: false, error: "خواندن فایل GLB کامل انجام نشد." }, { status: 400 });
-  }
-
-  let stats: GlbStats;
+  const blobPathname = "risheh/studio/3d-models/" + fileId + "/tripo-model.glb";
+  let blobExists = false;
   try {
-    stats = inspectGlb(bytes);
-  } catch (error) {
-    return NextResponse.json({
-      ok: false,
-      error: error instanceof Error ? error.message : "اعتبارسنجی فایل GLB ناموفق بود.",
-    }, { status: 422 });
-  }
+    const blob = await get(blobPathname, { access: "private" });
+    if (!blob || blob.statusCode !== 200 || !blob.stream) {
+      return NextResponse.json({ ok: false, error: "فایل بارگذاری‌شده در فضای خصوصی ریشه پیدا نشد؛ بارگذاری را دوباره انجام بده." }, { status: 404 });
+    }
+    blobExists = true;
+    const bytes = Buffer.from(await new Response(blob.stream).arrayBuffer());
+    if (!bytes.length || bytes.length > MAX_GLB_BYTES) {
+      await del(blobPathname).catch(() => undefined);
+      return NextResponse.json({ ok: false, error: "حجم فایل باید بیشتر از صفر و حداکثر ۴۵ مگابایت باشد." }, { status: 413 });
+    }
 
-  const modelId = randomUUID();
-  const fileId = randomUUID();
-  let uploadedPathname: string | null = null;
-  try {
-    const stored = await uploadStudioBinary(
-      fileId,
-      "3d-models",
-      product.code + "-tripo-model.glb",
-      "model/gltf-binary",
-      bytes,
-    );
-    uploadedPathname = stored.blobPathname;
+    let stats: GlbStats;
+    try {
+      stats = inspectGlb(bytes);
+    } catch (error) {
+      await del(blobPathname).catch(() => undefined);
+      return NextResponse.json({
+        ok: false,
+        error: error instanceof Error ? error.message : "اعتبارسنجی فایل GLB ناموفق بود.",
+      }, { status: 422 });
+    }
 
+    const fileName = product.code + "-tripo-model.glb";
     const row = await db.$transaction(async (tx) => {
       const last = await tx.product3DModel.findFirst({
         where: { productId },
@@ -182,10 +192,10 @@ export async function POST(req: NextRequest) {
         data: {
           id: fileId,
           contentType: "model/gltf-binary",
-          fileName: product.code + "-tripo-model.glb",
-          byteSize: stored.byteSize,
+          fileName,
+          byteSize: bytes.length,
           data: null,
-          blobPathname: stored.blobPathname,
+          blobPathname,
         },
       });
       const created = await tx.product3DModel.create({
@@ -238,7 +248,7 @@ export async function POST(req: NextRequest) {
       return created;
     });
 
-    uploadedPathname = null;
+    blobExists = false;
     return NextResponse.json({
       ok: true,
       id: row.id,
@@ -249,13 +259,10 @@ export async function POST(req: NextRequest) {
       message: "مدل GLB از Tripo وارد ریشه شد، در فضای خصوصی ذخیره شد و برای بازبینی آماده است.",
     }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
-    if (uploadedPathname) {
-      await deleteStudioBinaryBlob({ blobPathname: uploadedPathname }).catch((cleanupError) => {
-        console.error("[3d] Tripo GLB cleanup failed:", cleanupError);
-      });
-    }
-    const message = error instanceof Error ? error.message : "واردکردن مدل سه‌بعدی ناموفق بود.";
     console.error("[admin-3d-import] failed:", error);
+    const message = error instanceof Error ? error.message : "واردکردن مدل سه‌بعدی ناموفق بود.";
+    // Keep an already-uploaded blob after transient database/storage failures so
+    // the admin can retry finalization without uploading the GLB again.
     return NextResponse.json({ ok: false, error: message }, { status: 502 });
   }
 }
