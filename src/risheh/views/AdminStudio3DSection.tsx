@@ -131,8 +131,8 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
       toast({ title: "فرمت فایل معتبر نیست", description: "فقط فایل GLB خروجی Tripo را انتخاب کن.", variant: "destructive" });
       return;
     }
-    if (!retrySession && glbFile && glbFile.size > 45 * 1024 * 1024) {
-      toast({ title: "حجم فایل زیاد است", description: "حداکثر حجم مجاز GLB برابر ۴۵ مگابایت است.", variant: "destructive" });
+    if (!retrySession && glbFile && glbFile.size > 100 * 1024 * 1024) {
+      toast({ title: "حجم فایل زیاد است", description: "حداکثر حجم مجاز GLB برابر ۱۰۰ مگابایت است.", variant: "destructive" });
       return;
     }
 
@@ -378,7 +378,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                 className="block w-full text-xs text-primary file:ml-3 file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-on-primary"
               />
               {glbFile && <p className="mt-2 text-[10px] text-secondary" dir="ltr">{glbFile.name} • {(glbFile.size / (1024 * 1024)).toFixed(2)} MB</p>}
-              <p className="mt-2 text-[10px] leading-5 text-outline">حداکثر حجم ۴۵ مگابایت است. فایل GLB باید هندسه و بافت‌ها را داخل خودش داشته باشد؛ فایل‌های وابسته خارجی پذیرفته نمی‌شوند. انتقال فایل مستقیماً از مرورگر به فضای خصوصی انجام می‌شود.</p>
+              <p className="mt-2 text-[10px] leading-5 text-outline">حداکثر حجم ۱۰۰ مگابایت است. فایل GLB باید هندسه و بافت‌ها را داخل خودش داشته باشد؛ فایل‌های وابسته خارجی پذیرفته نمی‌شوند. انتقال فایل مستقیماً از مرورگر به فضای خصوصی انجام می‌شود.</p>
               {uploading && (
                 <div className="mt-3 rounded-lg bg-surface-container p-3">
                   <div className="mb-1 flex justify-between gap-3 text-[10px] text-on-surface-variant">
