@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { MSymbol } from "@/components/icons";
 
 type Studio = "IMAGE" | "THREE_D";
-type ProviderProtocol = "OPENAI_IMAGES_EDIT" | "CLOUDFLARE_WORKERS_AI" | "PHOTOROOM_IMAGE_EDIT" | "CUSTOM_3D_JSON";
+type ProviderProtocol = "OPENAI_IMAGES_EDIT" | "CLOUDFLARE_WORKERS_AI" | "PHOTOROOM_IMAGE_EDIT" | "CUSTOM_3D_JSON" | "KNOCKOUT_REPLACE_BG";
 type ProviderForm = {
   providerName: string;
   baseUrl: string;
@@ -46,7 +46,7 @@ const DEFAULTS: Record<Studio, ProviderForm> = {
 const inputClass = "w-full rounded-xl border border-outline-variant/60 bg-surface-container-low px-3 py-2.5 text-xs text-primary outline-none focus:border-secondary";
 const labelClass = "mb-1.5 block text-[11px] font-bold text-on-surface-variant";
 
-export function StudioApiSettings({ studio, title, onTestSuccess }: { studio: Studio; title: string; onTestSuccess?: () => void }) {
+export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, onProviderChange }: { studio: Studio; title: string; assets?: Array<{ id: string; status: string }>; onTestSuccess?: () => void; onProviderChange?: (provider: "IMAGE" | "KNOCKOUT") => void }) {
   const [form, setForm] = useState<ProviderForm>(DEFAULTS[studio]);
   const [saved, setSaved] = useState<SavedState>({});
   const [loading, setLoading] = useState(true);
@@ -69,7 +69,7 @@ export function StudioApiSettings({ studio, title, onTestSuccess }: { studio: St
           apiKey: "",
           testPath: provider.testPath || DEFAULTS[studio].testPath,
           generatePath: provider.generatePath || DEFAULTS[studio].generatePath,
-          protocol: provider.protocol === "CLOUDFLARE_WORKERS_AI"
+          protocol: provider.protocol === "KNOCKOUT_REPLACE_BG" ? "KNOCKOUT_REPLACE_BG" : provider.protocol === "CLOUDFLARE_WORKERS_AI"
             ? "CLOUDFLARE_WORKERS_AI"
             : provider.protocol === "PHOTOROOM_IMAGE_EDIT"
               ? "PHOTOROOM_IMAGE_EDIT"
@@ -92,8 +92,8 @@ export function StudioApiSettings({ studio, title, onTestSuccess }: { studio: St
     return () => { alive = false; };
   }, [studio]);
 
-  const usePhotoroomSandbox = () => {
-    setForm({ ...DEFAULTS.IMAGE });
+  const useKnockout = async () => {\n    setForm({ ...DEFAULTS.KNOCKOUT });\n    setSaved({});\n    setResult(null);\n    onProviderChange?.("KNOCKOUT");\n    try {\n      const response = await fetch("/api/admin/ai-studios/providers?studio=KNOCKOUT", { cache: "no-store" });\n      const json = await response.json();\n      if (response.ok && json.ok && json.provider) {\n        const p = json.provider;\n        setSaved({ hasApiKey: p.hasApiKey, protocol: "KNOCKOUT_REPLACE_BG", lastTestAt: p.lastTestedAt, lastTestStatus: p.lastTestStatus, lastTestMessage: p.lastTestMessage });\n      }\n    } catch { /* preset remains ready for first-time setup */ }\n    setResult({ ok: true, message: "تنظیمات رسمی Knockout به‌صورت خودکار تکمیل شد؛ فقط API Key را وارد و ذخیره کن." });\n  };\n\n  const usePhotoroomSandbox = () => {
+    setForm({ ...DEFAULTS.IMAGE });\n    onProviderChange?.("IMAGE");
     setSaved((current) => ({
       ...current,
       lastTestStatus: null,
@@ -114,10 +114,10 @@ export function StudioApiSettings({ studio, title, onTestSuccess }: { studio: St
     setSaving(true);
     setResult(null);
     try {
-      const response = await fetch("/api/admin/ai-studios/providers", {
+      const selectedStudio = form.protocol === "KNOCKOUT_REPLACE_BG" ? "KNOCKOUT" : studio;\n      const response = await fetch("/api/admin/ai-studios/providers", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studio, ...form }),
+        body: JSON.stringify({ studio: selectedStudio, ...form }),
       });
       const json = await response.json();
       if (!response.ok || !json.ok) throw new Error(json.error || "ذخیره تنظیمات انجام نشد.");
@@ -146,7 +146,7 @@ export function StudioApiSettings({ studio, title, onTestSuccess }: { studio: St
         protocol: savedProtocol,
         apiKey: "",
       }));
-      setResult({ ok: true, message: "تنظیمات ذخیره شد. کلید API به‌صورت رمزنگاری‌شده نگه‌داری می‌شود." });
+      onProviderChange?.(selectedStudio === "KNOCKOUT" ? "KNOCKOUT" : "IMAGE");\n      setResult({ ok: true, message: "تنظیمات ذخیره شد. کلید API به‌صورت رمزنگاری‌شده نگه‌داری می‌شود." });
     } catch (error) {
       setResult({ ok: false, message: error instanceof Error ? error.message : "ذخیره تنظیمات ناموفق بود." });
     } finally {
@@ -158,7 +158,7 @@ export function StudioApiSettings({ studio, title, onTestSuccess }: { studio: St
     setTesting(true);
     setResult(null);
     try {
-      const response = await fetch("/api/admin/ai-studios/providers/test", {
+      if (form.protocol === "KNOCKOUT_REPLACE_BG") {\n        const queued = assets.find((asset) => asset.status === "QUEUED" || asset.status === "FAILED");\n        if (!queued) throw new Error("برای تست واقعی Knockout ابتدا یک تصویر در صف استودیو داشته باش.");\n        const processResponse = await fetch("/api/admin/image-studio/assets/" + queued.id + "/process", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ providerStudio: "KNOCKOUT" }) });\n        const processJson = await processResponse.json();\n        if (!processResponse.ok || !processJson.ok) throw new Error(processJson.error || "پردازش Knockout ناموفق بود.");\n        setSaved((current) => ({ ...current, lastTestStatus: "SUCCESS", lastTestMessage: processJson.message }));\n        setResult({ ok: true, message: "Knockout تصویر صف‌شده را پردازش کرد و خروجی در بخش پایین برای تأیید یا رد ذخیره شد." });\n        onTestSuccess?.();\n        return;\n      }\n      const response = await fetch("/api/admin/ai-studios/providers/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ studio }),
