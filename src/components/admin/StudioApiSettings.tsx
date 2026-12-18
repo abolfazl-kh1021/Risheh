@@ -93,7 +93,7 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
     return () => { alive = false; };
   }, [studio]);
 
-  const useKnockout = async () => {
+  const selectKnockoutPreset = async () => {
     setForm({ ...DEFAULTS.KNOCKOUT });
     setSaved({});
     setResult(null);
@@ -240,7 +240,7 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
             <button type="button" onClick={usePhotoroomSandbox} className="rounded-full border border-secondary/40 bg-secondary/5 px-3 py-1.5 text-[10px] font-bold text-secondary hover:bg-secondary/10">
               استفاده از Photoroom Sandbox
             </button>
-            <button type="button" onClick={() => void useKnockout()} className="rounded-full border border-secondary/40 bg-secondary/5 px-3 py-1.5 text-[10px] font-bold text-secondary hover:bg-secondary/10">استفاده از Knockout</button>
+            <button type="button" onClick={() => void selectKnockoutPreset()} className="rounded-full border border-secondary/40 bg-secondary/5 px-3 py-1.5 text-[10px] font-bold text-secondary hover:bg-secondary/10">استفاده از Knockout</button>
             </>
           )}
           <span className={"rounded-full px-2.5 py-1 text-[10px] font-bold " + (saved.hasApiKey && saved.protocol === form.protocol ? "bg-secondary/10 text-secondary" : "bg-tertiary-fixed text-on-tertiary-fixed")}>
