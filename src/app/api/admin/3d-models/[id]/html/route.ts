@@ -18,7 +18,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const model = await db.product3DModel.findUnique({
     where: { id },
     select: {
-      id: true, productId: true, generationMethod: true, modelUrl: true, modelFileId: true,
+      id: true, productId: true, generationMethod: true, generationProvider: true, modelUrl: true, modelFileId: true,
       previewUrl: true, templateId: true, viewerHtml: true,
       product: { select: { title: true, code: true, images: true, seller: { select: { name: true, shopTitle: true } } } },
     },
@@ -64,6 +64,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       fallbackImage,
       glbSrc: "/api/admin/3d-models/" + model.id + "/file",
       standaloneGlb,
+      providerLabel: model.generationProvider || "ریشه • استودیوی سه‌بعدی",
     });
     const headers: Record<string, string> = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" };
     if (download) headers["Content-Disposition"] = 'attachment; filename="risheh-ai-360-' + model.product.code + '.html"';
