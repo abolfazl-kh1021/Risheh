@@ -198,7 +198,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
 
     const apiKey = decryptApiKey(provider.apiKeyEncrypted);
     const requestHeaders: Record<string, string> =
-      provider.protocol === "PHOTOROOM_IMAGE_EDIT"
+      provider.protocol === "KNOCKOUT_REPLACE_BG"
+        ? { Authorization: "Bearer " + apiKey, Accept: "image/png, image/jpeg" }
+        : provider.protocol === "PHOTOROOM_IMAGE_EDIT"
         ? {
             "x-api-key": apiKey.startsWith("sandbox_") ? apiKey : "sandbox_" + apiKey,
             Accept: "image/png, image/jpeg, application/json",
@@ -289,6 +291,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       });
     });
     uploadedPathname = null;
+    if (providerStudio === "KNOCKOUT") {
+      await db.aiStudioProvider.update({ where: { studio: "KNOCKOUT" }, data: { lastTestedAt: new Date(), lastTestStatus: "SUCCESS", lastTestMessage: "پردازش واقعی تصویر موفق بود و خروجی برای بازبینی ذخیره شد." } });
+    }
     return NextResponse.json({
       ok: true,
       status: "READY_FOR_REVIEW",
