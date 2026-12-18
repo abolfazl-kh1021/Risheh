@@ -307,6 +307,9 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       });
     }
     const message = error instanceof Error ? error.message : "تولید تصویر ناموفق بود.";
+    if (providerStudio === "KNOCKOUT") {
+      await db.aiStudioProvider.update({ where: { studio: "KNOCKOUT" }, data: { lastTestedAt: new Date(), lastTestStatus: "FAILED", lastTestMessage: message.slice(0, 500) } }).catch(() => undefined);
+    }
     await db.imageStudioAsset.update({
       where: { id },
       data: { status: "FAILED", errorMessage: message.slice(0, 1000) },
