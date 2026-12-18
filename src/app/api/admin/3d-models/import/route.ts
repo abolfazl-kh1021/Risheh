@@ -7,6 +7,9 @@ import { checkProduct3dEligibility } from "@/lib/3d/permissions";
 import { uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
+// GLBs are read from private Blob storage and validated server-side.
+// Give the download/inspection transaction enough time on slower connections.
+export const maxDuration = 60;
 export const maxDuration = 60;
 
 const MAX_GLB_BYTES = 45 * 1024 * 1024;
@@ -158,9 +161,13 @@ export async function POST(req: NextRequest) {
 
   const blobPathname = "risheh/studio/3d-models/" + fileId + "/tripo-model.glb";
   try {
-    const blob = await get(blobPathname, { access: "private" });
+    const blob = await get(blobPathname, { access: "private", useCache: false });
     if (!blob || blob.statusCode !== 200 || !blob.stream) {
       return NextResponse.json({ ok: false, error: "فایل بارگذاری‌شده در فضای خصوصی ریشه پیدا نشد؛ بارگذاری را دوباره انجام بده." }, { status: 404 });
+    }
+    if (typeof blob.blob.size === "number" && blob.blob.size > MAX_GLB_BYTES) {
+      await del(blobPathname).catch(() => undefined);
+      return NextResponse.json({ ok: false, error: "حجم فایل ذخیره‌شده از سقف ۴۵ مگابایت بیشتر است." }, { status: 413 });
     }
     const bytes = Buffer.from(await new Response(blob.stream).arrayBuffer());
     if (!bytes.length || bytes.length > MAX_GLB_BYTES) {
