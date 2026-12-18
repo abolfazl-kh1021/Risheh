@@ -22,7 +22,7 @@ type SavedState = {
   lastTestMessage?: string | null;
 };
 
-const DEFAULTS: Record<Studio, ProviderForm> = {
+const DEFAULTS: Record<Studio | "KNOCKOUT", ProviderForm> = {
   IMAGE: {
     providerName: "Photoroom Sandbox",
     baseUrl: "https://image-api.photoroom.com",
@@ -32,6 +32,7 @@ const DEFAULTS: Record<Studio, ProviderForm> = {
     generatePath: "/v2/edit",
     protocol: "PHOTOROOM_IMAGE_EDIT",
   },
+  KNOCKOUT: { providerName: "Knockout", baseUrl: "https://useknockout--api.modal.run", model: "Knockout Background Removal", apiKey: "", testPath: "/health", generatePath: "/replace-bg", protocol: "KNOCKOUT_REPLACE_BG" },
   THREE_D: {
     providerName: "",
     baseUrl: "",
@@ -92,7 +93,23 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
     return () => { alive = false; };
   }, [studio]);
 
-  const useKnockout = async () => {\n    setForm({ ...DEFAULTS.KNOCKOUT });\n    setSaved({});\n    setResult(null);\n    onProviderChange?.("KNOCKOUT");\n    try {\n      const response = await fetch("/api/admin/ai-studios/providers?studio=KNOCKOUT", { cache: "no-store" });\n      const json = await response.json();\n      if (response.ok && json.ok && json.provider) {\n        const p = json.provider;\n        setSaved({ hasApiKey: p.hasApiKey, protocol: "KNOCKOUT_REPLACE_BG", lastTestAt: p.lastTestedAt, lastTestStatus: p.lastTestStatus, lastTestMessage: p.lastTestMessage });\n      }\n    } catch { /* preset remains ready for first-time setup */ }\n    setResult({ ok: true, message: "تنظیمات رسمی Knockout به‌صورت خودکار تکمیل شد؛ فقط API Key را وارد و ذخیره کن." });\n  };\n\n  const usePhotoroomSandbox = () => {
+  const useKnockout = async () => {
+    setForm({ ...DEFAULTS.KNOCKOUT });
+    setSaved({});
+    setResult(null);
+    onProviderChange?.("KNOCKOUT");
+    try {
+      const response = await fetch("/api/admin/ai-studios/providers?studio=KNOCKOUT", { cache: "no-store" });
+      const json = await response.json();
+      if (response.ok && json.ok && json.provider) {
+        const p = json.provider;
+        setSaved({ hasApiKey: p.hasApiKey, protocol: "KNOCKOUT_REPLACE_BG", lastTestAt: p.lastTestedAt, lastTestStatus: p.lastTestStatus, lastTestMessage: p.lastTestMessage });
+      }
+    } catch { /* preset remains ready for first-time setup */ }
+    setResult({ ok: true, message: "تنظیمات رسمی Knockout به‌صورت خودکار تکمیل شد؛ فقط API Key را وارد و ذخیره کن." });
+  };
+
+  const usePhotoroomSandbox = () => {
     setForm({ ...DEFAULTS.IMAGE });\n    onProviderChange?.("IMAGE");
     setSaved((current) => ({
       ...current,
@@ -158,7 +175,18 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
     setTesting(true);
     setResult(null);
     try {
-      if (form.protocol === "KNOCKOUT_REPLACE_BG") {\n        const queued = assets.find((asset) => asset.status === "QUEUED" || asset.status === "FAILED");\n        if (!queued) throw new Error("برای تست واقعی Knockout ابتدا یک تصویر در صف استودیو داشته باش.");\n        const processResponse = await fetch("/api/admin/image-studio/assets/" + queued.id + "/process", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ providerStudio: "KNOCKOUT" }) });\n        const processJson = await processResponse.json();\n        if (!processResponse.ok || !processJson.ok) throw new Error(processJson.error || "پردازش Knockout ناموفق بود.");\n        setSaved((current) => ({ ...current, lastTestStatus: "SUCCESS", lastTestMessage: processJson.message }));\n        setResult({ ok: true, message: "Knockout تصویر صف‌شده را پردازش کرد و خروجی در بخش پایین برای تأیید یا رد ذخیره شد." });\n        onTestSuccess?.();\n        return;\n      }\n      const response = await fetch("/api/admin/ai-studios/providers/test", {
+      if (form.protocol === "KNOCKOUT_REPLACE_BG") {
+        const queued = assets.find((asset) => asset.status === "QUEUED" || asset.status === "FAILED");
+        if (!queued) throw new Error("برای تست واقعی Knockout ابتدا یک تصویر در صف استودیو داشته باش.");
+        const processResponse = await fetch("/api/admin/image-studio/assets/" + queued.id + "/process", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ providerStudio: "KNOCKOUT" }) });
+        const processJson = await processResponse.json();
+        if (!processResponse.ok || !processJson.ok) throw new Error(processJson.error || "پردازش Knockout ناموفق بود.");
+        setSaved((current) => ({ ...current, lastTestStatus: "SUCCESS", lastTestMessage: processJson.message }));
+        setResult({ ok: true, message: "Knockout تصویر صف‌شده را پردازش کرد و خروجی در بخش پایین برای تأیید یا رد ذخیره شد." });
+        onTestSuccess?.();
+        return;
+      }
+      const response = await fetch("/api/admin/ai-studios/providers/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ studio }),
@@ -199,9 +227,12 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
         </div>
         <div className="flex items-center gap-2">
           {studio === "IMAGE" && (
+            <>
             <button type="button" onClick={usePhotoroomSandbox} className="rounded-full border border-secondary/40 bg-secondary/5 px-3 py-1.5 text-[10px] font-bold text-secondary hover:bg-secondary/10">
               استفاده از Photoroom Sandbox
             </button>
+            <button type="button" onClick={() => void useKnockout()} className="rounded-full border border-secondary/40 bg-secondary/5 px-3 py-1.5 text-[10px] font-bold text-secondary hover:bg-secondary/10">استفاده از Knockout</button>
+            </>
           )}
           <span className={"rounded-full px-2.5 py-1 text-[10px] font-bold " + (saved.hasApiKey && saved.protocol === form.protocol ? "bg-secondary/10 text-secondary" : "bg-tertiary-fixed text-on-tertiary-fixed")}>
             {saved.hasApiKey && saved.protocol === form.protocol ? "کلید ذخیره شده" : "API تنظیم نشده"}
@@ -213,17 +244,26 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
         <p className="py-5 text-center text-xs text-outline">در حال دریافت تنظیمات…</p>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+{form.protocol !== "KNOCKOUT_REPLACE_BG" && (
           <label>
             <span className={labelClass}>نام سرویس‌دهنده</span>
             <input className={inputClass} value={form.providerName} onChange={(e) => update("providerName", e.target.value)} placeholder="مثلاً OpenAI-compatible provider" />
+
+          )}
           </label>
+{form.protocol !== "KNOCKOUT_REPLACE_BG" && (
           <label>
             <span className={labelClass}>نام مدل</span>
             <input className={inputClass} value={form.model} onChange={(e) => update("model", e.target.value)} placeholder={studio === "IMAGE" ? "نام مدل تولید / ویرایش تصویر" : "نام مدل تولید سه‌بعدی"} />
+
+          )}
           </label>
+{form.protocol !== "KNOCKOUT_REPLACE_BG" && (
           <label className="md:col-span-2">
             <span className={labelClass}>آدرس پایه API (HTTPS)</span>
             <input dir="ltr" className={inputClass + " text-left"} value={form.baseUrl} onChange={(e) => update("baseUrl", e.target.value)} placeholder="https://api.example.com" />
+
+          )}
           </label>
           <label className="md:col-span-2">
             <span className={labelClass}>API Key</span>
@@ -233,16 +273,24 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
                 ? "برای حفظ کلید فعلی خالی بگذارید؛ برای تعویض کلید جدید وارد کنید"
                 : "فقط کلید API سرویس را وارد کنید؛ Bearer را ننویسید"} />
           </label>
+{form.protocol !== "KNOCKOUT_REPLACE_BG" && (
           <label>
             <span className={labelClass}>مسیر تست اتصال (GET)</span>
             <input dir="ltr" className={inputClass + " text-left"} value={form.testPath} onChange={(e) => update("testPath", e.target.value)} placeholder="/v1/models" />
+
+          )}
           </label>
+{form.protocol !== "KNOCKOUT_REPLACE_BG" && (
           <label>
             <span className={labelClass}>مسیر تولید خروجی (POST)</span>
             <input dir="ltr" className={inputClass + " text-left"} value={form.generatePath} onChange={(e) => update("generatePath", e.target.value)} placeholder={studio === "IMAGE" ? "/v1/images/edits" : "/v1/3d/generate"} />
+
+          )}
           </label>
           <div className="md:col-span-2 rounded-xl bg-surface-container-low px-3 py-2.5 text-[10px] leading-5 text-on-surface-variant">
-            {studio === "IMAGE"
+            {form.protocol === "KNOCKOUT_REPLACE_BG"
+              ? "Knockout: آدرس رسمی و مسیر /replace-bg به‌صورت خودکار تنظیم می‌شوند. تصویر با پس‌زمینه سفید (#FFFFFF) و فرمت PNG پردازش می‌شود."
+              : studio === "IMAGE"
               ? (form.protocol === "PHOTOROOM_IMAGE_EDIT" || /image-api\.photoroom\.com/i.test(form.baseUrl)
                   ? "Photoroom Image Editing API v2: آدرس و مسیرها هنگام ذخیره خودکار تنظیم می‌شوند. کلید در سمت سرور با پیشوند sandbox_ استفاده می‌شود؛ Sandbox تا ۱۰۰۰ درخواست ماهانه و حداکثر ۱۰۰ درخواست روزانه رایگان دارد و روی خروجی واترمارک می‌گذارد. دکمه تست، یک تصویر صف‌شده را واقعاً با Photoroom ویرایش می‌کند؛ بنابراین هم کلید و هم تولید تصویر بررسی می‌شود و همان خروجی برای بازبینی ذخیره خواهد شد. تست Sandbox از /v2/account استفاده نمی‌کند، چون این مسیر برای بعضی Sandbox Keyها پاسخ ۴۰۰ می‌دهد. هر تست موفق یک درخواست از سهمیه Sandbox مصرف می‌کند."
                   : form.protocol === "CLOUDFLARE_WORKERS_AI" || /api\.cloudflare\.com/i.test(form.baseUrl)
