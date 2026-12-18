@@ -106,7 +106,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
   }, [selected, reload]);
 
   const rows = models.filter((model) => model.productId === selected?.id);
-  const pendingImportForSelection = pendingImport?.productId === selected?.id && pendingImport.imageIndex === imageIndex
+  const pendingImportForSelection = pendingImport && pendingImport.productId === selected?.id && pendingImport.imageIndex === imageIndex
     ? pendingImport
     : null;
   const hasActiveJob = rows.some((model) => model.status === "PENDING" || model.status === "PROCESSING");
