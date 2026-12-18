@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MSymbol } from "@/components/icons";
-import { StudioApiSettings } from "@/components/admin/StudioApiSettings";
 import { faDateTime } from "@/lib/fa";
 import type { AppData, ArtworkDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -50,7 +49,10 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
   const [selected, setSelected] = useState<ArtworkDTO | null>(null);
   const [imageIndex, setImageIndex] = useState(0);
   const [models, setModels] = useState<ModelRow[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [glbFile, setGlbFile] = useState<File | null>(null);
+  const [tripoPrompt, setTripoPrompt] = useState("Create a highly detailed 3D model of the exact subject in the reference image. Preserve the original artwork, text, inscriptions, symbols, colors, patterns, proportions and all visible details without redesigning them. Add believable thickness and side geometry while keeping the front surface faithful to the image. Use clean, realistic geometry and high-resolution textures. Do not invent extra ornaments, objects, text, logos or background elements. Export as a textured GLB.");
+  const glbInputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<ModelRow | null>(null);
   const [reason, setReason] = useState("");
@@ -86,6 +88,8 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
   useEffect(() => {
     if (!selected) return;
     setImageIndex(0);
+    setGlbFile(null);
+    if (glbInputRef.current) glbInputRef.current.value = "";
     void reload(selected.id);
   }, [selected, reload]);
 
@@ -98,50 +102,47 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
     return () => window.clearInterval(timer);
   }, [hasActiveJob, selected, reload]);
 
-  const generate = async () => {
-    if (!selected || !image || busy) return;
-    setBusy(true);
+  const importGlb = async () => {
+    if (!selected || !image || !glbFile || uploading) return;
+    if (!glbFile.name.toLowerCase().endsWith(".glb")) {
+      toast({ title: "فرمت فایل معتبر نیست", description: "فقط فایل GLB خروجی Tripo را انتخاب کن.", variant: "destructive" });
+      return;
+    }
+    if (glbFile.size > 45 * 1024 * 1024) {
+      toast({ title: "حجم فایل زیاد است", description: "حداکثر حجم مجاز GLB برابر ۴۵ مگابایت است.", variant: "destructive" });
+      return;
+    }
+
+    setUploading(true);
     try {
-      const response = await fetch("/api/admin/3d-models", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productId: selected.id, imageIndex }),
-      });
+      const form = new FormData();
+      form.set("productId", selected.id);
+      form.set("imageIndex", String(imageIndex));
+      form.set("file", glbFile);
+      const response = await fetch("/api/admin/3d-models/import", { method: "POST", body: form });
       const json = await response.json();
       if (!response.ok || !json.ok) {
-        toast({ title: "ثبت درخواست ناموفق بود", description: json.error || "خطای نامشخص", variant: "destructive" });
+        toast({ title: "واردکردن مدل ناموفق بود", description: json.error || "خطای نامشخص", variant: "destructive" });
         return;
       }
-      toast({ title: "درخواست تولید ثبت شد", description: json.message });
+      toast({ title: "مدل وارد شد", description: json.message });
+      setGlbFile(null);
+      if (glbInputRef.current) glbInputRef.current.value = "";
       await reload(selected.id);
       refresh();
     } catch {
-      toast({ title: "خطای ارتباط", description: "ثبت درخواست تولید مدل انجام نشد.", variant: "destructive" });
+      toast({ title: "خطای ارتباط", description: "بارگذاری فایل GLB کامل نشد. دوباره تلاش کن.", variant: "destructive" });
     } finally {
-      setBusy(false);
+      setUploading(false);
     }
   };
 
-  const retryGeneration = async (model: ModelRow) => {
-    setBusy(true);
+  const copyTripoPrompt = async () => {
     try {
-      const response = await fetch("/api/admin/3d-models", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productId: model.productId, imageIndex: model.imageIndex }),
-      });
-      const json = await response.json();
-      if (!response.ok || !json.ok) {
-        toast({ title: "تولید مجدد ناموفق بود", description: json.error || "خطای نامشخص", variant: "destructive" });
-        return;
-      }
-      toast({ title: "نسخه جدید ساخته شد", description: json.message });
-      await reload(model.productId);
-      refresh();
+      await navigator.clipboard.writeText(tripoPrompt);
+      toast({ title: "متن آماده کپی شد", description: "متن را در بخش توضیحات Tripo وارد کن، در صورت پشتیبانی." });
     } catch {
-      toast({ title: "خطای ارتباط", description: "ارتباط با API برقرار نشد.", variant: "destructive" });
-    } finally {
-      setBusy(false);
+      toast({ title: "کپی خودکار ممکن نشد", description: "متن را از کادر انتخاب و دستی کپی کن.", variant: "destructive" });
     }
   };
 
@@ -186,13 +187,12 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
           <div className="min-w-0">
             <h2 className="font-headline-sm font-bold text-primary">استودیوی هوشمند مدل سه‌بعدی</h2>
             <p className="mt-1 text-xs leading-6 text-on-surface-variant">
-              تصویر محصول را انتخاب کنید. ریشه مستقیماً با API هوش مصنوعی تنظیم‌شده ارتباط می‌گیرد، فایل GLB را در فضای داخلی خود ذخیره می‌کند و خروجی آماده را برای بازبینی شما نمایش می‌دهد.
+              تولید مدل را در حساب رایگان Tripo Studio انجام بده، فایل GLB را اینجا بارگذاری کن؛ ریشه آن را اعتبارسنجی و در فضای خصوصی ذخیره می‌کند و سپس پیش‌نمایش، HTML مستقل و روند تأیید/رد را در اختیار تو می‌گذارد.
             </p>
           </div>
         </div>
       </section>
 
-      <StudioApiSettings studio="THREE_D" title="استودیوی مدل سه‌بعدی" />
       <section className="rounded-2xl bg-surface-container-lowest p-4 shadow-sm">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="flex items-center gap-2 font-bold text-primary">
@@ -235,10 +235,10 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
           <section className="grid grid-cols-1 gap-4 rounded-2xl bg-surface-container-lowest p-4 shadow-sm lg:grid-cols-[minmax(0,1fr)_280px]">
             <div>
               <h3 className="mb-3 flex items-center gap-2 font-bold text-primary">
-                <MSymbol name="image" className="text-secondary" />۲) انتخاب تصویر مرجع
+                <MSymbol name="image" className="text-secondary" />۲) انتخاب تصویر مرجع برای Tripo
               </h3>
               <p className="mb-3 text-xs leading-6 text-on-surface-variant">
-                بهتر است تصویر از روبه‌رو، واضح، با نور مناسب و بدون اشیای مزاحم باشد. اگر پس‌زمینه ساده باشد، حذف سوژه دقیق‌تر انجام می‌شود.
+                واضح‌ترین تصویر محصول را انتخاب کن؛ بهتر است تمام سوژه داخل کادر باشد و نوشته‌ها، تزئینات و لبه‌ها واضح دیده شوند.
               </p>
               <div className="mb-3 flex flex-wrap gap-2">
                 {selected.images.map((src, index) => (
@@ -251,16 +251,14 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                   </button>
                 ))}
               </div>
-              <button
-                onClick={() => void generate()}
-                disabled={busy || !image || hasActiveJob}
-                className="flex items-center gap-2 rounded-xl bg-primary px-4 py-3 text-xs font-bold text-on-primary hover:bg-primary-container disabled:opacity-50"
+              <a
+                href={"/api/admin/3d-models/reference-image?productId=" + encodeURIComponent(selected.id) + "&imageIndex=" + imageIndex}
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-3 text-xs font-bold text-on-primary hover:bg-primary-container"
               >
-                <MSymbol name="auto_awesome" size={17} />
-                {busy ? "در حال ثبت درخواست…" : hasActiveJob ? "برای این محصول کاری در جریان است" : "تولید مدل سه‌بعدی از همین تصویر"}
-              </button>
+                <MSymbol name="download" size={17} /> دانلود همین تصویر برای Tripo
+              </a>
               <p className="mt-3 text-[10px] leading-5 text-outline">
-                با فشردن این دکمه، تصویر به API انتخاب‌شده ارسال می‌شود. در صورت موفقیت، فایل GLB در همین صفحه برای پیش‌نمایش، تأیید و انتشار قرار می‌گیرد.
+                همین فایل دانلودشده را در Tripo به‌عنوان تصویر مرجع بارگذاری کن. بعد از ساخت مدل، خروجی GLB را از Tripo دانلود و در مرحله بعد همین‌جا وارد کن.
               </p>
             </div>
             <div className="rounded-2xl bg-surface-container-low p-3">
@@ -268,12 +266,72 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
               <img src={image} alt={selected.title} className="aspect-square w-full rounded-xl bg-white object-contain" />
               <p className="mt-2 text-[10px] text-on-surface-variant">{selected.title}</p>
               <p className="text-[10px] text-outline">{selected.code} • {selected.seller.shopTitle ?? selected.seller.name}</p>
+              <a href={"/api/admin/3d-models/reference-image?productId=" + encodeURIComponent(selected.id) + "&imageIndex=" + imageIndex} className="mt-3 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-outline-variant px-3 py-2 text-[10px] font-bold text-primary">
+                <MSymbol name="download" size={15} /> دریافت تصویر انتخاب‌شده
+              </a>
+            </div>
+          </section>
+
+          <section className="rounded-2xl bg-surface-container-lowest p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 font-bold text-primary"><MSymbol name="deployed_code" className="text-secondary" />۳) ساخت مدل در Tripo Studio</h3>
+                <p className="mt-1 text-[11px] leading-5 text-on-surface-variant">ساخت مدل بیرون از ریشه انجام می‌شود؛ برای این مسیر هیچ API Key یا پرداختی به ریشه لازم نیست.</p>
+              </div>
+              <a href="https://studio.tripo3d.ai/" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-on-primary hover:bg-primary-container">
+                <MSymbol name="open_in_new" size={16} /> باز کردن Tripo Studio
+              </a>
+            </div>
+            <ol className="mt-3 grid grid-cols-1 gap-2 text-[11px] leading-6 text-on-surface-variant md:grid-cols-2">
+              <li className="rounded-lg bg-surface-container-low p-2.5">۱. در Tripo وارد Image to 3D شو و تصویر دانلودشده از ریشه را بارگذاری کن.</li>
+              <li className="rounded-lg bg-surface-container-low p-2.5">۲. در پلن رایگان مدل H2.5 را انتخاب کن؛ خروجی قابل دانلود رایگان به این مدل محدود است.</li>
+              <li className="rounded-lg bg-surface-container-low p-2.5">۳. در صورت امکان، بافت را فعال نگه دار و صبر کن تا مدل ساخته شود.</li>
+              <li className="rounded-lg bg-surface-container-low p-2.5">۴. از منوی دانلود، فرمت GLB همراه با بافت را بگیر؛ فایل ZIP یا فایل‌های جداگانه را اینجا بارگذاری نکن.</li>
+            </ol>
+            <div className="mt-3 rounded-xl border border-secondary/20 bg-secondary/5 p-3 text-[10px] leading-6 text-on-surface-variant">
+              **محدودیت پلن رایگان Tripo:** طبق جدول فعلی، ۲۰۰ اعتبار ماهانه دارد؛ تولید پایه H2.5 حدود ۱۵ اعتبار مصرف می‌کند و فقط H2.5 اجازه خروجی سه‌بعدی در پلن Free را دارد. خروجی رایگان ممکن است عمومی باشد؛ فقط تصاویر و آثاری را به Tripo بده که مالک آن هستی یا مجوز ارسالشان را داری. برای استفاده تجاری، شرایط مجوز Tripo را جداگانه بررسی کن.
+            </div>
+            <div className="mt-4">
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label htmlFor="tripo-prompt" className="text-xs font-bold text-primary">متن پیشنهادی برای حفظ جزئیات اثر</label>
+                <button type="button" onClick={() => void copyTripoPrompt()} className="rounded-lg border border-outline-variant px-3 py-1.5 text-[10px] font-bold text-secondary">کپی متن</button>
+              </div>
+              <textarea id="tripo-prompt" value={tripoPrompt} onChange={(event) => setTripoPrompt(event.target.value)} rows={4} className="w-full rounded-xl border border-outline-variant/60 bg-surface-container-low p-3 text-left text-[11px] leading-5 text-primary outline-none focus:border-secondary" dir="ltr" />
+              <p className="mt-1 text-[10px] text-outline">در صورت نمایش فیلد Prompt در Tripo، این متن را وارد کن؛ در غیر این صورت فقط تصویر مرجع را بده.</p>
+            </div>
+          </section>
+
+          <section className="rounded-2xl bg-surface-container-lowest p-4 shadow-sm">
+            <h3 className="flex items-center gap-2 font-bold text-primary"><MSymbol name="upload_file" className="text-secondary" />۴) واردکردن مدل GLB به ریشه</h3>
+            <p className="mt-1 text-[11px] leading-6 text-on-surface-variant">پس از دانلود مدل از Tripo، فایل نهایی با پسوند GLB را اینجا انتخاب کن. ریشه ساختار فایل، مش‌ها و وابستگی بافت‌ها را بررسی می‌کند و فایل را در فضای خصوصی ذخیره خواهد کرد.</p>
+            <div className="mt-3 rounded-xl border border-dashed border-outline-variant bg-surface-container-low p-3">
+              <input
+                ref={glbInputRef}
+                type="file"
+                accept=".glb,model/gltf-binary,application/octet-stream"
+                onChange={(event) => setGlbFile(event.target.files?.[0] ?? null)}
+                className="block w-full text-xs text-primary file:ml-3 file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-on-primary"
+              />
+              {glbFile && <p className="mt-2 text-[10px] text-secondary" dir="ltr">{glbFile.name} • {(glbFile.size / (1024 * 1024)).toFixed(2)} MB</p>}
+              <p className="mt-2 text-[10px] leading-5 text-outline">حداکثر حجم ۴۵ مگابایت است. فایل GLB باید هندسه و بافت‌ها را داخل خودش داشته باشد؛ فایل‌های وابسته خارجی پذیرفته نمی‌شوند.</p>
+            </div>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void importGlb()}
+                disabled={!glbFile || uploading || !image || hasActiveJob}
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-3 text-xs font-bold text-on-primary hover:bg-primary-container disabled:opacity-50"
+              >
+                <MSymbol name="cloud_upload" size={17} />
+                {uploading ? "در حال اعتبارسنجی و ذخیره مدل…" : hasActiveJob ? "یک عملیات دیگر برای این محصول در جریان است" : "بارگذاری GLB و ارسال برای بازبینی"}
+              </button>
+              {glbFile && <button type="button" onClick={() => { setGlbFile(null); if (glbInputRef.current) glbInputRef.current.value = ""; }} className="rounded-xl border border-outline-variant px-3 py-2.5 text-[10px] text-outline">پاک‌کردن فایل</button>}
             </div>
           </section>
 
           <section className="rounded-2xl bg-surface-container-lowest p-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between gap-3">
-              <h3 className="flex items-center gap-2 font-bold text-primary"><MSymbol name="history" className="text-secondary" />۳) صف تولید، نسخه‌ها و انتشار</h3>
+              <h3 className="flex items-center gap-2 font-bold text-primary"><MSymbol name="history" className="text-secondary" />۵) نسخه‌ها و انتشار، نسخه‌ها و انتشار</h3>
               <button onClick={() => void reload(selected.id)} className="text-[11px] text-secondary">بروزرسانی</button>
             </div>
             {rows.length === 0 ? (
@@ -289,7 +347,8 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                       <div className="flex flex-wrap items-center gap-3">
                         <img src={imageSrc} alt="" className="h-14 w-14 rounded-lg bg-white object-cover" />
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-primary">مدل هوش مصنوعی • نسخه {model.version}</p>
+                          <p className="text-xs font-bold text-primary">مدل سه‌بعدی • نسخه {model.version}</p>
+                          <p className="mt-1 text-[10px] text-secondary">{model.generationProvider || "منبع ثبت نشده"}</p>
                           <p className="mt-1 text-[10px] text-outline">{faDateTime(model.createdAt)}</p>
                           <p className="mt-1 text-[10px] text-on-surface-variant">{model.generationStage || "—"}</p>
                         </div>
@@ -332,9 +391,6 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                         )}
                         {model.status === "PUBLISHED" && (
                           <button onClick={() => void act(model, "unpublish")} className="rounded-lg bg-surface-container px-3 py-2 text-[10px] font-bold text-primary">توقف انتشار</button>
-                        )}
-                        {model.status === "FAILED" && (
-                          <button onClick={() => void retryGeneration(model)} className="rounded-lg bg-primary px-3 py-2 text-[10px] font-bold text-on-primary">تلاش مجدد</button>
                         )}
                         {["FAILED", "REJECTED"].includes(model.status) && (
                           <button onClick={() => void remove(model)} className="rounded-lg bg-error-container px-3 py-2 text-[10px] font-bold text-on-error-container">حذف نسخه</button>
