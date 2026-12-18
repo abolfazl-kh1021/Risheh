@@ -60,6 +60,8 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
   const [uploading, setUploading] = useState(false);
   const [uploadStage, setUploadStage] = useState<"idle" | "uploading" | "finalizing">("idle");
   const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const uploadProgressRef = useRef(0);
   const [glbFile, setGlbFile] = useState<File | null>(null);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
   const [tripoPrompt, setTripoPrompt] = useState("Create a highly detailed 3D model of the exact subject in the reference image. Preserve the original artwork, text, inscriptions, symbols, colors, patterns, proportions and all visible details without redesigning them. Add believable thickness and side geometry while keeping the front surface faithful to the image. Use clean, realistic geometry and high-resolution textures. Do not invent extra ornaments, objects, text, logos or background elements. Export as a textured GLB.");
@@ -131,14 +133,18 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
       toast({ title: "فرمت فایل معتبر نیست", description: "فقط فایل GLB خروجی Tripo را انتخاب کن.", variant: "destructive" });
       return;
     }
-    if (!retrySession && glbFile && glbFile.size > 100 * 1024 * 1024) {
-      toast({ title: "حجم فایل زیاد است", description: "حداکثر حجم مجاز GLB برابر ۱۰۰ مگابایت است.", variant: "destructive" });
+    if (!retrySession && glbFile && glbFile.size > 250 * 1024 * 1024) {
+      toast({ title: "حجم فایل زیاد است", description: "حداکثر حجم مجاز GLB برابر ۲۵۰ مگابایت است.", variant: "destructive" });
       return;
     }
 
     setUploading(true);
-    setUploadProgress(retrySession ? 100 : 0);
+    setUploadError(null);
+    uploadProgressRef.current = retrySession ? 95 : 0;
+    setUploadProgress(uploadProgressRef.current);
     let session: PendingImport | null = retrySession;
+    let blobUploaded = Boolean(retrySession);
+
     try {
       if (!session) {
         if (!glbFile) throw new Error("فایل GLB انتخاب نشده است.");
@@ -155,16 +161,32 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
           handleUploadUrl: "/api/admin/3d-models/import/upload",
           contentType: "model/gltf-binary",
           clientPayload: JSON.stringify(session),
-          multipart: glbFile.size >= 8 * 1024 * 1024,
-          onUploadProgress: ({ percentage }) => setUploadProgress(Math.max(0, Math.min(100, Math.round(percentage)))),
+          // Vercel recommends multipart for files larger than 100 MB.
+          // Small and medium GLBs use a single upload request.
+          multipart: glbFile.size > 100 * 1024 * 1024,
+          onUploadProgress: ({ percentage }) => {
+            // Multipart retries can restart the per-part byte counter. Keep
+            // the visible percentage monotonic, and reserve the last 10% for
+            // the actual completion + server-side validation steps.
+            const safePercentage = Number.isFinite(percentage)
+              ? Math.max(0, Math.min(100, percentage))
+              : 0;
+            const visiblePercentage = Math.min(90, Math.round(safePercentage * 0.9));
+            uploadProgressRef.current = Math.max(uploadProgressRef.current, visiblePercentage);
+            setUploadProgress(uploadProgressRef.current);
+          },
         });
-        // Keep the uploaded blob identifiers so a temporary finalization error
-        // can be retried without transferring the same GLB again.
+
+        blobUploaded = true;
         setPendingImport(session);
+        uploadProgressRef.current = Math.max(uploadProgressRef.current, 92);
+        setUploadProgress(uploadProgressRef.current);
       }
 
       setUploadStage("finalizing");
-      setUploadProgress(100);
+      uploadProgressRef.current = Math.max(uploadProgressRef.current, 95);
+      setUploadProgress(uploadProgressRef.current);
+
       const response = await fetch("/api/admin/3d-models/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -173,14 +195,32 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
       });
       const json = await response.json().catch(() => null) as { ok?: boolean; error?: string; message?: string } | null;
       if (!response.ok || !json?.ok) {
+        const message = json?.error || (
+          response.status >= 500
+            ? "فایل منتقل شده، اما سرور هنگام ثبت نهایی پاسخ کامل نداد. تلاش مجدد بدون بارگذاری دوباره امکان‌پذیر است."
+            : "ثبت فایل انجام نشد. جزئیات پاسخ سرور در دسترس نیست."
+        );
+        setUploadError(message);
+
+        // A 5xx means the Blob may still be valid and can be finalized again.
+        // Validation/permission/not-found responses are not retryable with the
+        // same stored object, so let the admin pick the file again.
+        if (response.status < 500) {
+          setPendingImport(null);
+          blobUploaded = false;
+        }
+
         toast({
-          title: response.ok ? "ثبت نهایی کامل نشد" : "فایل منتقل شد، اما ثبت نهایی ناموفق بود",
-          description: json?.error || "فایل در فضای خصوصی بارگذاری شده است. دوباره تلاش کن تا بدون انتقال مجدد، ثبت نهایی انجام شود.",
+          title: response.status >= 500 ? "فایل منتقل شد؛ ثبت نهایی ناموفق بود" : "ذخیره‌سازی مدل انجام نشد",
+          description: message,
           variant: "destructive",
         });
         return;
       }
 
+      uploadProgressRef.current = 100;
+      setUploadProgress(100);
+      setUploadError(null);
       toast({ title: "مدل وارد شد", description: json.message || "مدل GLB با موفقیت وارد ریشه شد." });
       setPendingImport(null);
       setGlbFile(null);
@@ -188,9 +228,11 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
       await reload(selected.id);
       refresh();
     } catch (error) {
+      const message = error instanceof Error ? error.message : "اتصال به فضای ذخیره‌سازی خصوصی برقرار نشد.";
+      setUploadError(message);
       toast({
-        title: session ? "فایل منتقل شد؛ ثبت نهایی را دوباره امتحان کن" : "بارگذاری فایل ناموفق بود",
-        description: error instanceof Error ? error.message : "اتصال به فضای ذخیره‌سازی خصوصی برقرار نشد.",
+        title: blobUploaded ? "فایل منتقل شد؛ ثبت نهایی را دوباره امتحان کن" : "انتقال فایل کامل نشد",
+        description: message,
         variant: "destructive",
       });
     } finally {
@@ -374,21 +416,38 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                 onChange={(event) => {
                   setGlbFile(event.target.files?.[0] ?? null);
                   setPendingImport(null);
+                  setUploadError(null);
+                  uploadProgressRef.current = 0;
+                  setUploadProgress(0);
                 }}
                 className="block w-full text-xs text-primary file:ml-3 file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-on-primary"
               />
               {glbFile && <p className="mt-2 text-[10px] text-secondary" dir="ltr">{glbFile.name} • {(glbFile.size / (1024 * 1024)).toFixed(2)} MB</p>}
-              <p className="mt-2 text-[10px] leading-5 text-outline">حداکثر حجم ۱۰۰ مگابایت است. فایل GLB باید هندسه و بافت‌ها را داخل خودش داشته باشد؛ فایل‌های وابسته خارجی پذیرفته نمی‌شوند. انتقال فایل مستقیماً از مرورگر به فضای خصوصی انجام می‌شود.</p>
-              {uploading && (
+              <p className="mt-2 text-[10px] leading-5 text-outline">حداکثر حجم ۲۵۰ مگابایت است. فایل GLB باید هندسه و بافت‌ها را داخل خودش داشته باشد؛ فایل‌های وابسته خارجی پذیرفته نمی‌شوند. انتقال فایل مستقیماً از مرورگر به فضای خصوصی انجام می‌شود.</p>
+              {(uploading || uploadProgress > 0 || uploadError) && (
                 <div className="mt-3 rounded-lg bg-surface-container p-3">
                   <div className="mb-1 flex justify-between gap-3 text-[10px] text-on-surface-variant">
-                    <span>{uploadStage === "uploading" ? "در حال انتقال فایل به فضای خصوصی…" : "انتقال کامل شد؛ در حال اعتبارسنجی و ثبت مدل…"}</span>
-                    <span>{uploadStage === "uploading" ? uploadProgress + "٪" : "۱۰۰٪"}</span>
+                    <span>
+                      {uploading
+                        ? uploadStage === "uploading"
+                          ? "در حال انتقال فایل به فضای خصوصی…"
+                          : "انتقال کامل شد؛ در حال بررسی و ثبت نهایی…"
+                        : uploadProgress === 100
+                          ? "فایل با موفقیت در ریشه ذخیره شد."
+                          : uploadError
+                            ? "فرایند ذخیره‌سازی متوقف شد."
+                            : "آماده ادامه ذخیره‌سازی"}
+                    </span>
+                    <span>{uploadProgress}٪</span>
                   </div>
                   <div className="h-2 overflow-hidden rounded-full bg-surface-container-high">
-                    <div className="h-full rounded-full bg-secondary transition-all" style={{ width: uploadProgress + "%" }} />
+                    <div
+                      className={cn("h-full rounded-full bg-secondary transition-[width] duration-300", uploading && uploadStage === "finalizing" && "animate-pulse")}
+                      style={{ width: uploadProgress + "%" }}
+                    />
                   </div>
-                  {uploadStage === "finalizing" && <p className="mt-2 text-[10px] leading-5 text-on-surface-variant">این مرحله فایل را از فضای خصوصی می‌خواند، ساختار GLB و بافت‌ها را بررسی می‌کند و مدل را در صف بازبینی ثبت می‌کند.</p>}
+                  {uploading && uploadStage === "finalizing" && <p className="mt-2 text-[10px] leading-5 text-on-surface-variant">این مرحله فایل را از فضای خصوصی می‌خواند، ساختار GLB و بافت‌ها را بررسی می‌کند و مدل را در صف بازبینی ثبت می‌کند. درصد ۱۰۰ فقط پس از ثبت موفق نمایش داده می‌شود.</p>}
+                  {uploadError && <p role="alert" className="mt-2 rounded-lg bg-error-container/70 p-2 text-[10px] leading-5 text-on-error-container">{uploadError}</p>}
                 </div>
               )}
               {pendingImportForSelection && !uploading && (
@@ -407,7 +466,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                 <MSymbol name="cloud_upload" size={17} />
                 {uploading ? (uploadStage === "uploading" ? "در حال بارگذاری فایل…" : "در حال اعتبارسنجی و ثبت نهایی…") : hasActiveJob ? "یک عملیات دیگر برای این محصول در جریان است" : pendingImportForSelection ? "تلاش مجدد ثبت نهایی (بدون بارگذاری دوباره)" : "بارگذاری GLB و ارسال برای بازبینی"}
               </button>
-              {(glbFile || pendingImportForSelection) && <button type="button" onClick={() => { setGlbFile(null); setPendingImport(null); if (glbInputRef.current) glbInputRef.current.value = ""; }} className="rounded-xl border border-outline-variant px-3 py-2.5 text-[10px] text-outline">لغو فایل انتخاب‌شده</button>}
+              {(glbFile || pendingImportForSelection) && <button type="button" onClick={() => { setGlbFile(null); setPendingImport(null); setUploadError(null); uploadProgressRef.current = 0; setUploadProgress(0); if (glbInputRef.current) glbInputRef.current.value = ""; }} className="rounded-xl border border-outline-variant px-3 py-2.5 text-[10px] text-outline">لغو فایل انتخاب‌شده</button>}
             </div>
           </section>
 
