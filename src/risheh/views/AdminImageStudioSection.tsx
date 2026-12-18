@@ -31,7 +31,7 @@ export function AdminImageStudioSection({ navigate }: { navigate: (to: string) =
   const [assets, setAssets] = useState<ImageAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
-  const [processingId, setProcessingId] = useState<string | null>(null);
+  const [processingId, setProcessingId] = useState<string | null>(null);\n  const [activeProvider, setActiveProvider] = useState<"IMAGE" | "KNOCKOUT">("IMAGE");
   const [prompt, setPrompt] = useState("Preserve the exact product shown in the original image, including its shape, proportions, craftsmanship, materials, colors, patterns, labels and fine details. Remove only the existing background and place the unchanged product in a clean, premium, neutral studio scene with soft natural lighting and a subtle realistic shadow. Do not add, remove, redesign or distort any part of the product. Do not add text, logos, props or extra objects.");
 
   const load = useCallback(async () => {
@@ -60,7 +60,7 @@ export function AdminImageStudioSection({ navigate }: { navigate: (to: string) =
       const response = await fetch("/api/admin/image-studio/assets/" + asset.id + "/process", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify({ prompt, providerStudio: activeProvider }),
       });
       const json = await response.json() as { ok: boolean; message?: string; error?: string };
       if (!response.ok || !json.ok) throw new Error(json.error || "پردازش تصویر ناموفق بود.");
