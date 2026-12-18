@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MSymbol } from "@/components/icons";
-import { resumableBlobUpload } from "@/lib/3d/resumableBlobUpload";
+import { upload } from "@vercel/blob/client";
 import { faDateTime } from "@/lib/fa";
 import type { AppData, ArtworkDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -161,21 +161,25 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
         setUploadStage("uploading");
         const controller = new AbortController();
         uploadAbortRef.current = controller;
-        await resumableBlobUpload({
-          pathname,
-          file: glbFile,
+        await upload(pathname, glbFile, {
+          access: "private",
           handleUploadUrl: "/api/admin/3d-models/import/upload",
-          clientPayload: JSON.stringify(session),
           contentType: "model/gltf-binary",
-          signal: controller.signal,
-          onStatus: (status) => {
-            // Real progress only (bytes confirmed or in flight); the last 10%
-            // of the bar is reserved for server-side validation.
-            const visible = Math.min(90, Math.round(status.percentage * 0.9));
-            uploadProgressRef.current = visible;
-            setUploadProgress(visible);
-            setUploadNote(status.note);
-            setUploadBytes({ done: status.uploadedBytes, total: status.totalBytes });
+          clientPayload: JSON.stringify(session),
+          // Use Vercel's built-in multipart retry flow for large GLB files.
+          multipart: glbFile.size > 100 * 1024 * 1024,
+          abortSignal: controller.signal,
+          onUploadProgress: ({ percentage, loaded, total }) => {
+            const safePercentage = Number.isFinite(percentage)
+              ? Math.max(0, Math.min(100, percentage))
+              : 0;
+            const visiblePercentage = Math.min(90, Math.round(safePercentage * 0.9));
+            // Multipart retries may reset an individual part's byte counter.
+            // Never let the visible progress move backwards.
+            uploadProgressRef.current = Math.max(uploadProgressRef.current, visiblePercentage);
+            setUploadProgress(uploadProgressRef.current);
+            setUploadBytes({ done: loaded, total });
+            setUploadNote(null);
           },
         });
         uploadAbortRef.current = null;
