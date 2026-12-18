@@ -74,8 +74,14 @@ function inspectGlb(bytes: Buffer): GlbStats {
       throw new Error("یکی از مش‌های فایل GLB به داده هندسی معتبر متصل نیست.");
     }
   }
-  if (buffers.length && buffers.some((buffer) => buffer.uri && !buffer.uri.startsWith("data:"))) {
+  if (!buffers.length || buffers.some((buffer) => !Number.isInteger(buffer.byteLength) || Number(buffer.byteLength) <= 0)) {
+    throw new Error("فایل GLB فاقد بافر هندسی معتبر است.");
+  }
+  if (buffers.some((buffer) => buffer.uri && !buffer.uri.startsWith("data:"))) {
     throw new Error("این GLB به فایل هندسی خارجی وابسته است. از Tripo خروجی GLB با بافت و فایل‌های Embed شده بگیر.");
+  }
+  if (buffers.some((buffer) => !buffer.uri) && binaryLength === 0) {
+    throw new Error("قطعه باینری هندسه داخل GLB پیدا نشد.");
   }
   if (images.some((image) => image.uri && !image.uri.startsWith("data:"))) {
     throw new Error("بافت‌های مدل داخل GLB جاسازی نشده‌اند. هنگام خروجی گرفتن در Tripo گزینه GLB همراه با بافت را انتخاب کن.");
