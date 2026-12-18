@@ -131,7 +131,8 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
     setSaving(true);
     setResult(null);
     try {
-      const selectedStudio = form.protocol === "KNOCKOUT_REPLACE_BG" ? "KNOCKOUT" : studio;\n      const response = await fetch("/api/admin/ai-studios/providers", {
+      const selectedStudio = form.protocol === "KNOCKOUT_REPLACE_BG" ? "KNOCKOUT" : studio;
+      const response = await fetch("/api/admin/ai-studios/providers", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ studio: selectedStudio, ...form }),
@@ -163,7 +164,8 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
         protocol: savedProtocol,
         apiKey: "",
       }));
-      onProviderChange?.(selectedStudio === "KNOCKOUT" ? "KNOCKOUT" : "IMAGE");\n      setResult({ ok: true, message: "تنظیمات ذخیره شد. کلید API به‌صورت رمزنگاری‌شده نگه‌داری می‌شود." });
+      onProviderChange?.(selectedStudio === "KNOCKOUT" ? "KNOCKOUT" : "IMAGE");
+      setResult({ ok: true, message: "تنظیمات ذخیره شد. کلید API به‌صورت رمزنگاری‌شده نگه‌داری می‌شود." });
     } catch (error) {
       setResult({ ok: false, message: error instanceof Error ? error.message : "ذخیره تنظیمات ناموفق بود." });
     } finally {
@@ -284,9 +286,9 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
             {form.protocol === "KNOCKOUT_REPLACE_BG"
               ? "Knockout: آدرس رسمی و مسیر /replace-bg به‌صورت خودکار تنظیم می‌شوند. تصویر با پس‌زمینه سفید (#FFFFFF) و فرمت PNG پردازش می‌شود."
               : studio === "IMAGE"
-                ? (form.protocol === "PHOTOROOM_IMAGE_EDIT" || /image-api\\.photoroom\\.com/i.test(form.baseUrl)
+                ? (form.protocol === "PHOTOROOM_IMAGE_EDIT" || /image-api\.photoroom\.com/i.test(form.baseUrl)
                     ? "Photoroom Image Editing API v2: آدرس و مسیرها هنگام ذخیره خودکار تنظیم می‌شوند. کلید در سمت سرور با پیشوند sandbox_ استفاده می‌شود؛ Sandbox تا ۱۰۰۰ درخواست ماهانه و حداکثر ۱۰۰ درخواست روزانه رایگان دارد و روی خروجی واترمارک می‌گذارد. دکمه تست، یک تصویر صف‌شده را واقعاً با Photoroom ویرایش می‌کند؛ همان خروجی برای بازبینی ذخیره خواهد شد."
-                    : form.protocol === "CLOUDFLARE_WORKERS_AI" || /api\\.cloudflare\\.com/i.test(form.baseUrl)
+                    : form.protocol === "CLOUDFLARE_WORKERS_AI" || /api\.cloudflare\.com/i.test(form.baseUrl)
                       ? "Cloudflare Workers AI: آدرس پایه Account یا URL کامل اجرای مدل را وارد کنید؛ هنگام ذخیره، آدرس و مسیرها خودکار استاندارد می‌شوند."
                       : "قرارداد تصویر: API باید OpenAI Images Edit-compatible باشد.")
                 : "قرارداد سه‌بعدی: API باید درخواست JSON تولید GLB را بپذیرد."}
