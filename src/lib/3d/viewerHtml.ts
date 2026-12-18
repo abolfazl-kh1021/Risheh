@@ -274,6 +274,7 @@ export type ImageTo3DViewerHtmlInput = {
   fallbackImage: string;
   glbSrc: string;
   standaloneGlb?: Buffer;
+  providerLabel?: string;
 };
 
 /** Viewer for an actual Image-to-3D GLB. standaloneGlb embeds the binary for HTML downloads. */
@@ -284,6 +285,7 @@ export function buildImageTo3DViewerHtml(input: ImageTo3DViewerHtmlInput): strin
     : input.glbSrc;
   const title = esc(input.title);
   const seller = esc(input.sellerName);
+  const providerLabel = esc(input.providerLabel || "سامانه سه‌بعدی ریشه");
   const fallback = esc(input.fallbackImage);
   const href = esc(productHref);
   const src = esc(modelSrc);
@@ -309,7 +311,7 @@ export function buildImageTo3DViewerHtml(input: ImageTo3DViewerHtmlInput): strin
     '<div class="state" id="loading"><div class="spinner"></div><b>در حال بارگذاری مدل سه‌بعدی…</b><span>فایل واقعی GLB در حال دریافت است.</span></div>',
     '<div class="state" id="failed" hidden><img src="' + fallback + '" alt="' + title + '"><b>مدل سه‌بعدی بارگذاری نشد</b><span id="error">اتصال اینترنت یا دسترسی به فایل مدل را بررسی کنید.</span><button class="btn" type="button" onclick="location.reload()">تلاش دوباره</button></div></div>',
     '<div class="actions"><button class="btn" id="rotate" type="button">توقف چرخش خودکار</button><button class="btn" id="reset" type="button">بازنشانی زاویه</button><button class="btn" id="full" type="button">تمام‌صفحه</button><a class="btn" href="' + href + '">مشاهدهٔ صفحهٔ محصول</a></div>',
-    '<p class="hint"><strong>Powered by Stability AI</strong> • این مدل با هوش مصنوعی و از روی یک تصویر ساخته شده است؛ بنابراین جزئیات پشت و بخش‌های پنهان کالا تخمین زده می‌شوند و لزوماً با شیء فیزیکی یکسان نیستند.</p>',
+    '<p class="hint"><strong>' + providerLabel + '</strong> • این مدل با هوش مصنوعی و از روی یک تصویر ساخته شده است؛ بنابراین جزئیات پشت و بخش‌های پنهان کالا تخمین زده می‌شوند و لزوماً با شیء فیزیکی یکسان نیستند.</p>',
     "</main><script>",
     "(function(){var mv=document.getElementById('model'),loading=document.getElementById('loading'),failed=document.getElementById('failed'),error=document.getElementById('error');var finished=false,timer=setTimeout(function(){fail('مهلت بارگذاری مدل به پایان رسید. اتصال شبکه و دسترسی فایل را بررسی کنید.')},35000);",
     "function ok(){if(finished)return;finished=true;clearTimeout(timer);loading.hidden=true}function fail(message){if(finished)return;finished=true;clearTimeout(timer);loading.hidden=true;failed.hidden=false;if(message)error.textContent=message}",
