@@ -54,7 +54,18 @@ export async function PUT(req: NextRequest) {
     // Provider-specific protocols are selected by their official API host.
     // Photoroom's Image Editing API does not require a model field in multipart;
     // keep a stable label for the shared provider settings table.
-    const parsedBase = new URL(baseUrl);\n    if (studio === "KNOCKOUT") {\n      if (parsedBase.hostname.toLowerCase() !== "useknockout--api.modal.run" || !["", "/"].includes(parsedBase.pathname)) {\n        throw new Error("برای Knockout فقط آدرس رسمی https://useknockout--api.modal.run مجاز است.");\n      }\n      providerName = "Knockout";\n      baseUrl = "https://useknockout--api.modal.run";\n      model = "Knockout Background Removal";\n      testPath = "/health";\n      generatePath = "/replace-bg";\n      protocol = "KNOCKOUT_REPLACE_BG";\n    } else 
+    const parsedBase = new URL(baseUrl);
+    if (studio === "KNOCKOUT") {
+      if (parsedBase.hostname.toLowerCase() !== "useknockout--api.modal.run" || !["", "/"].includes(parsedBase.pathname)) {
+        throw new Error("برای Knockout فقط آدرس رسمی https://useknockout--api.modal.run مجاز است.");
+      }
+      providerName = "Knockout";
+      baseUrl = "https://useknockout--api.modal.run";
+      model = "Knockout Background Removal";
+      testPath = "/health";
+      generatePath = "/replace-bg";
+      protocol = "KNOCKOUT_REPLACE_BG";
+    } else 
     if (studio === "IMAGE" && parsedBase.hostname.toLowerCase() === "image-api.photoroom.com") {
       if (!["", "/", "/v2/edit", "/v2/account"].includes(parsedBase.pathname)) {
         throw new Error("برای Photoroom فقط آدرس پایه https://image-api.photoroom.com را وارد کنید.");
