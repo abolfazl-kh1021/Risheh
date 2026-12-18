@@ -34,6 +34,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ modelId: string
       productId: model.productId,
       fallbackImage,
       glbSrc: "/3d-viewer/" + model.id + "/model.glb",
+      providerLabel: model.generationProvider || "ریشه • استودیوی سه‌بعدی",
     });
     return new Response(html, {
       status: 200,
