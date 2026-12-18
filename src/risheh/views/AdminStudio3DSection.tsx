@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MSymbol } from "@/components/icons";
+import { upload } from "@vercel/blob/client";
 import { faDateTime } from "@/lib/fa";
 import type { AppData, ArtworkDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -50,6 +51,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
   const [imageIndex, setImageIndex] = useState(0);
   const [models, setModels] = useState<ModelRow[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
   const [glbFile, setGlbFile] = useState<File | null>(null);
   const [tripoPrompt, setTripoPrompt] = useState("Create a highly detailed 3D model of the exact subject in the reference image. Preserve the original artwork, text, inscriptions, symbols, colors, patterns, proportions and all visible details without redesigning them. Add believable thickness and side geometry while keeping the front surface faithful to the image. Use clean, realistic geometry and high-resolution textures. Do not invent extra ornaments, objects, text, logos or background elements. Export as a textured GLB.");
   const glbInputRef = useRef<HTMLInputElement>(null);
@@ -114,15 +116,27 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
     }
 
     setUploading(true);
+    setUploadProgress(0);
+    const modelId = crypto.randomUUID();
+    const fileId = crypto.randomUUID();
+    const pathname = "risheh/studio/3d-models/" + fileId + "/tripo-model.glb";
     try {
-      const form = new FormData();
-      form.set("productId", selected.id);
-      form.set("imageIndex", String(imageIndex));
-      form.set("file", glbFile);
-      const response = await fetch("/api/admin/3d-models/import", { method: "POST", body: form });
+      await upload(pathname, glbFile, {
+        access: "private",
+        handleUploadUrl: "/api/admin/3d-models/import/upload",
+        contentType: "model/gltf-binary",
+        clientPayload: JSON.stringify({ productId: selected.id, imageIndex, modelId, fileId }),
+        onUploadProgress: ({ percentage }) => setUploadProgress(Math.round(percentage)),
+      });
+
+      const response = await fetch("/api/admin/3d-models/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: selected.id, imageIndex, modelId, fileId }),
+      });
       const json = await response.json();
       if (!response.ok || !json.ok) {
-        toast({ title: "واردکردن مدل ناموفق بود", description: json.error || "خطای نامشخص", variant: "destructive" });
+        toast({ title: "ثبت مدل ناموفق بود", description: json.error || "فایل آپلود شد اما ثبت نهایی انجام نشد.", variant: "destructive" });
         return;
       }
       toast({ title: "مدل وارد شد", description: json.message });
@@ -130,10 +144,15 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
       if (glbInputRef.current) glbInputRef.current.value = "";
       await reload(selected.id);
       refresh();
-    } catch {
-      toast({ title: "خطای ارتباط", description: "بارگذاری فایل GLB کامل نشد. دوباره تلاش کن.", variant: "destructive" });
+    } catch (error) {
+      toast({
+        title: "بارگذاری یا ثبت مدل ناموفق بود",
+        description: error instanceof Error ? error.message : "اتصال به فضای ذخیره‌سازی خصوصی برقرار نشد.",
+        variant: "destructive",
+      });
     } finally {
       setUploading(false);
+      setUploadProgress(0);
     }
   };
 
@@ -313,7 +332,8 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                 className="block w-full text-xs text-primary file:ml-3 file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-on-primary"
               />
               {glbFile && <p className="mt-2 text-[10px] text-secondary" dir="ltr">{glbFile.name} • {(glbFile.size / (1024 * 1024)).toFixed(2)} MB</p>}
-              <p className="mt-2 text-[10px] leading-5 text-outline">حداکثر حجم ۴۵ مگابایت است. فایل GLB باید هندسه و بافت‌ها را داخل خودش داشته باشد؛ فایل‌های وابسته خارجی پذیرفته نمی‌شوند.</p>
+              <p className="mt-2 text-[10px] leading-5 text-outline">حداکثر حجم ۴۵ مگابایت است. فایل GLB باید هندسه و بافت‌ها را داخل خودش داشته باشد؛ فایل‌های وابسته خارجی پذیرفته نمی‌شوند. انتقال فایل مستقیماً از مرورگر به فضای خصوصی انجام می‌شود.</p>
+              {uploading && <div className="mt-3"><div className="mb-1 flex justify-between text-[10px] text-on-surface-variant"><span>بارگذاری فایل GLB</span><span>{uploadProgress}٪</span></div><div className="h-2 overflow-hidden rounded-full bg-surface-container"><div className="h-full rounded-full bg-secondary transition-all" style={{ width: uploadProgress + "%" }} /></div></div>}
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button
