@@ -139,11 +139,11 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
       const json = await response.json();
       if (!response.ok || !json.ok) throw new Error(json.error || "ذخیره تنظیمات انجام نشد.");
       const savedProtocol: ProviderProtocol =
-        json.provider?.protocol === "CLOUDFLARE_WORKERS_AI"
+        json.provider?.protocol === "KNOCKOUT_REPLACE_BG" ? "KNOCKOUT_REPLACE_BG" : json.provider?.protocol === "CLOUDFLARE_WORKERS_AI"
           ? "CLOUDFLARE_WORKERS_AI"
           : json.provider?.protocol === "PHOTOROOM_IMAGE_EDIT"
             ? "PHOTOROOM_IMAGE_EDIT"
-            : studio === "THREE_D"
+            : selectedStudio === "THREE_D"
               ? "CUSTOM_3D_JSON"
               : "OPENAI_IMAGES_EDIT";
       setSaved((current) => ({
@@ -298,7 +298,7 @@ export function StudioApiSettings({ studio, title, assets = [], onTestSuccess, o
             </button>
             <button type="button" disabled={testing || !saved.hasApiKey || saved.protocol !== form.protocol || !form.baseUrl.trim()} onClick={() => void test()} className="inline-flex items-center gap-2 rounded-xl border border-secondary/40 bg-secondary/5 px-4 py-2.5 text-xs font-bold text-secondary hover:bg-secondary/10 disabled:opacity-50">
               <MSymbol name="wifi_tethering" size={16} />
-              {testing ? "در حال ویرایش عکس آزمایشی…" : form.protocol === "PHOTOROOM_IMAGE_EDIT" ? "تست واقعی API با یک عکس صف‌شده" : "تست اتصال API"}
+              {testing ? "در حال پردازش عکس آزمایشی…" : form.protocol === "PHOTOROOM_IMAGE_EDIT" || form.protocol === "KNOCKOUT_REPLACE_BG" ? "تست واقعی API با یک عکس صف‌شده" : "تست اتصال API"}
             </button>
             {saved.lastTestStatus && (
               <span className={"text-[10px] font-bold " + (saved.lastTestStatus === "SUCCESS" ? "text-secondary" : "text-error")}>
