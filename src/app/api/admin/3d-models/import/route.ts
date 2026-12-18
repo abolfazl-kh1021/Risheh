@@ -9,7 +9,7 @@ import { uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const MAX_GLB_BYTES = 100 * 1024 * 1024;
+const MAX_GLB_BYTES = 250 * 1024 * 1024;
 const GLB_MAGIC = 0x46546c67;
 const JSON_CHUNK = 0x4e4f534a;
 const BIN_CHUNK = 0x004e4942;
@@ -164,18 +164,30 @@ export async function POST(req: NextRequest) {
     }
     if (typeof blob.blob.size === "number" && blob.blob.size > MAX_GLB_BYTES) {
       await del(blobPathname).catch(() => undefined);
-      return NextResponse.json({ ok: false, error: "حجم فایل ذخیره‌شده از سقف ۱۰۰ مگابایت بیشتر است." }, { status: 413 });
+      return NextResponse.json({ ok: false, error: "حجم فایل ذخیره‌شده از سقف ۲۵۰ مگابایت بیشتر است." }, { status: 413 });
     }
     const bytes = Buffer.from(await new Response(blob.stream).arrayBuffer());
+    console.info("[admin-3d-import] private GLB downloaded", {
+      productId,
+      modelId,
+      fileId,
+      byteSize: bytes.length,
+    });
     if (!bytes.length || bytes.length > MAX_GLB_BYTES) {
       await del(blobPathname).catch(() => undefined);
-      return NextResponse.json({ ok: false, error: "حجم فایل باید بیشتر از صفر و حداکثر ۱۰۰ مگابایت باشد." }, { status: 413 });
+      return NextResponse.json({ ok: false, error: "حجم فایل باید بیشتر از صفر و حداکثر ۲۵۰ مگابایت باشد." }, { status: 413 });
     }
 
     let stats: GlbStats;
     try {
       stats = inspectGlb(bytes);
     } catch (error) {
+      console.warn("[admin-3d-import] GLB validation rejected", {
+        productId,
+        modelId,
+        fileId,
+        reason: error instanceof Error ? error.message : String(error),
+      });
       await del(blobPathname).catch(() => undefined);
       return NextResponse.json({
         ok: false,
