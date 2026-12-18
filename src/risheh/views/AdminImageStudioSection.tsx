@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { StudioApiSettings } from "@/components/admin/StudioApiSettings";
+import { KnockoutStudioSettings } from "@/components/admin/KnockoutStudioSettings";
 import { MSymbol } from "@/components/icons";
 import { useToast } from "@/hooks/use-toast";
 
@@ -106,6 +107,7 @@ export function AdminImageStudioSection({ navigate }: { navigate: (to: string) =
       </div>
 
       <StudioApiSettings studio="IMAGE" title="استودیوی تصاویر هوشمند" onTestSuccess={() => void load()} />
+      <KnockoutStudioSettings assets={assets} />
 
       <section className="rounded-xl border border-outline-variant/40 bg-surface-container-low p-3">
         <label className="mb-1.5 block text-[11px] font-bold text-on-surface-variant">دستور پردازش تصویر (Prompt)</label>
