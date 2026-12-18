@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
 
-const MAX_GLB_BYTES = 100 * 1024 * 1024;
+const MAX_GLB_BYTES = 250 * 1024 * 1024;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type UploadPayload = {
@@ -88,6 +88,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const message = error instanceof Error ? error.message : "صدور مجوز بارگذاری فایل ناموفق بود.";
+    console.error("[admin-3d-upload] token generation failed:", error);
     return NextResponse.json({ error: message }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
 }
