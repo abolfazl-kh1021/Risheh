@@ -331,7 +331,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
 
           <section className="rounded-2xl bg-surface-container-lowest p-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between gap-3">
-              <h3 className="flex items-center gap-2 font-bold text-primary"><MSymbol name="history" className="text-secondary" />۵) نسخه‌ها و انتشار، نسخه‌ها و انتشار</h3>
+              <h3 className="flex items-center gap-2 font-bold text-primary"><MSymbol name="history" className="text-secondary" />۵) نسخه‌ها و انتشار</h3>
               <button onClick={() => void reload(selected.id)} className="text-[11px] text-secondary">بروزرسانی</button>
             </div>
             {rows.length === 0 ? (
