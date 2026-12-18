@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MSymbol } from "@/components/icons";
-import { upload } from "@vercel/blob/client";
+import { resumableBlobUpload } from "@/lib/3d/resumableBlobUpload";
 import { faDateTime } from "@/lib/fa";
 import type { AppData, ArtworkDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -61,6 +61,9 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
   const [uploadStage, setUploadStage] = useState<"idle" | "uploading" | "finalizing">("idle");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploadNote, setUploadNote] = useState<string | null>(null);
+  const [uploadBytes, setUploadBytes] = useState<{ done: number; total: number } | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
   const uploadProgressRef = useRef(0);
   const [glbFile, setGlbFile] = useState<File | null>(null);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
@@ -156,26 +159,26 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
         };
         const pathname = "risheh/studio/3d-models/" + session.fileId + "/tripo-model.glb";
         setUploadStage("uploading");
-        await upload(pathname, glbFile, {
-          access: "private",
+        const controller = new AbortController();
+        uploadAbortRef.current = controller;
+        await resumableBlobUpload({
+          pathname,
+          file: glbFile,
           handleUploadUrl: "/api/admin/3d-models/import/upload",
-          contentType: "model/gltf-binary",
           clientPayload: JSON.stringify(session),
-          // Vercel recommends multipart for files larger than 100 MB.
-          // Small and medium GLBs use a single upload request.
-          multipart: glbFile.size > 100 * 1024 * 1024,
-          onUploadProgress: ({ percentage }) => {
-            // Multipart retries can restart the per-part byte counter. Keep
-            // the visible percentage monotonic, and reserve the last 10% for
-            // the actual completion + server-side validation steps.
-            const safePercentage = Number.isFinite(percentage)
-              ? Math.max(0, Math.min(100, percentage))
-              : 0;
-            const visiblePercentage = Math.min(90, Math.round(safePercentage * 0.9));
-            uploadProgressRef.current = Math.max(uploadProgressRef.current, visiblePercentage);
-            setUploadProgress(uploadProgressRef.current);
+          contentType: "model/gltf-binary",
+          signal: controller.signal,
+          onStatus: (status) => {
+            // Real progress only (bytes confirmed or in flight); the last 10%
+            // of the bar is reserved for server-side validation.
+            const visible = Math.min(90, Math.round(status.percentage * 0.9));
+            uploadProgressRef.current = visible;
+            setUploadProgress(visible);
+            setUploadNote(status.note);
+            setUploadBytes({ done: status.uploadedBytes, total: status.totalBytes });
           },
         });
+        uploadAbortRef.current = null;
 
         blobUploaded = true;
         setPendingImport(session);
@@ -228,7 +231,9 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
       await reload(selected.id);
       refresh();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "اتصال به فضای ذخیره‌سازی خصوصی برقرار نشد.";
+      const message = error instanceof DOMException && error.name === "AbortError"
+        ? "بارگذاری توسط شما لغو شد."
+        : error instanceof Error ? error.message : "اتصال به فضای ذخیره‌سازی خصوصی برقرار نشد.";
       setUploadError(message);
       toast({
         title: blobUploaded ? "فایل منتقل شد؛ ثبت نهایی را دوباره امتحان کن" : "انتقال فایل کامل نشد",
@@ -236,6 +241,8 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
         variant: "destructive",
       });
     } finally {
+      uploadAbortRef.current = null;
+      setUploadNote(null);
       setUploading(false);
       setUploadStage("idle");
     }
@@ -446,6 +453,12 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                       style={{ width: uploadProgress + "%" }}
                     />
                   </div>
+                  {uploading && uploadStage === "uploading" && uploadBytes && (
+                    <p className="mt-2 text-[10px] leading-5 text-on-surface-variant" dir="ltr">
+                      {(uploadBytes.done / (1024 * 1024)).toFixed(1)} / {(uploadBytes.total / (1024 * 1024)).toFixed(1)} MB
+                    </p>
+                  )}
+                  {uploading && uploadNote && <p role="status" className="mt-2 rounded-lg bg-secondary/10 p-2 text-[10px] leading-5 text-on-surface-variant">{uploadNote}</p>}
                   {uploading && uploadStage === "finalizing" && <p className="mt-2 text-[10px] leading-5 text-on-surface-variant">این مرحله فایل را از فضای خصوصی می‌خواند، ساختار GLB و بافت‌ها را بررسی می‌کند و مدل را در صف بازبینی ثبت می‌کند. درصد ۱۰۰ فقط پس از ثبت موفق نمایش داده می‌شود.</p>}
                   {uploadError && <p role="alert" className="mt-2 rounded-lg bg-error-container/70 p-2 text-[10px] leading-5 text-on-error-container">{uploadError}</p>}
                 </div>
@@ -466,6 +479,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                 <MSymbol name="cloud_upload" size={17} />
                 {uploading ? (uploadStage === "uploading" ? "در حال بارگذاری فایل…" : "در حال اعتبارسنجی و ثبت نهایی…") : hasActiveJob ? "یک عملیات دیگر برای این محصول در جریان است" : pendingImportForSelection ? "تلاش مجدد ثبت نهایی (بدون بارگذاری دوباره)" : "بارگذاری GLB و ارسال برای بازبینی"}
               </button>
+              {uploading && uploadStage === "uploading" && <button type="button" onClick={() => uploadAbortRef.current?.abort()} className="rounded-xl border border-error px-3 py-2.5 text-[10px] text-error">لغو بارگذاری</button>}
               {(glbFile || pendingImportForSelection) && <button type="button" onClick={() => { setGlbFile(null); setPendingImport(null); setUploadError(null); uploadProgressRef.current = 0; setUploadProgress(0); if (glbInputRef.current) glbInputRef.current.value = ""; }} className="rounded-xl border border-outline-variant px-3 py-2.5 text-[10px] text-outline">لغو فایل انتخاب‌شده</button>}
             </div>
           </section>
