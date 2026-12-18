@@ -126,12 +126,13 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     }, { status: 502 });
   }
 
-  const providerStudio = body?.providerStudio === "KNOCKOUT" ? "KNOCKOUT" : "IMAGE";\n  const provider = await getAiStudioProvider(providerStudio);
+  const providerStudio = body?.providerStudio === "KNOCKOUT" ? "KNOCKOUT" : "IMAGE";
+  const provider = await getAiStudioProvider(providerStudio);
   if (!provider) return NextResponse.json({ ok: false, error: "ابتدا API استودیوی تصویر را در همین پنل تنظیم و ذخیره کنید." }, { status: 409 });
   if (provider.protocol !== "OPENAI_IMAGES_EDIT" && provider.protocol !== "CLOUDFLARE_WORKERS_AI" && provider.protocol !== "PHOTOROOM_IMAGE_EDIT" && provider.protocol !== "KNOCKOUT_REPLACE_BG") {
     return NextResponse.json({ ok: false, error: "پروتکل API انتخاب‌شده برای استودیوی تصویر پشتیبانی نمی‌شود." }, { status: 409 });
   }
-  if (provider.lastTestStatus !== "SUCCESS") return NextResponse.json({ ok: false, error: "ابتدا اتصال API استودیوی تصویر را تست کنید؛ سپس پردازش را آغاز کنید." }, { status: 409 });
+  if (provider.protocol !== "KNOCKOUT_REPLACE_BG" && provider.lastTestStatus !== "SUCCESS") return NextResponse.json({ ok: false, error: "ابتدا اتصال API استودیوی تصویر را تست کنید؛ سپس پردازش را آغاز کنید." }, { status: 409 });
 
   const prompt = (body?.prompt || DEFAULT_PROMPT).trim().slice(0, 3000);
   let uploadedPathname: string | null = null;
@@ -142,7 +143,14 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     });
 
     const form = new FormData();
-    if (provider.protocol === "KNOCKOUT_REPLACE_BG") {\n      if (originalBytes.length > 10 * 1024 * 1024) throw new Error("Knockout در این endpoint تصویر حداکثر ۱۰ مگابایت می‌پذیرد.");\n      const metadata = await sharp(originalBytes).metadata();\n      if ((metadata.width || 0) > 4096 || (metadata.height || 0) > 4096) throw new Error("ابعاد تصویر باید حداکثر ۴۰۹۶×۴۰۹۶ باشد.");\n      form.append("file", new Blob([new Uint8Array(originalBytes)], { type: original.contentType }), original.fileName || "product-image");\n      form.append("bg_color", "#FFFFFF");\n      form.append("format", "png");\n    } else if (provider.protocol === "CLOUDFLARE_WORKERS_AI") {
+    if (provider.protocol === "KNOCKOUT_REPLACE_BG") {
+      if (originalBytes.length > 10 * 1024 * 1024) throw new Error("Knockout در این endpoint تصویر حداکثر ۱۰ مگابایت می‌پذیرد.");
+      const metadata = await sharp(originalBytes).metadata();
+      if ((metadata.width || 0) > 4096 || (metadata.height || 0) > 4096) throw new Error("ابعاد تصویر باید حداکثر ۴۰۹۶×۴۰۹۶ باشد.");
+      form.append("file", new Blob([new Uint8Array(originalBytes)], { type: original.contentType }), original.fileName || "product-image");
+      form.append("bg_color", "#FFFFFF");
+      form.append("format", "png");
+    } else if (provider.protocol === "CLOUDFLARE_WORKERS_AI") {
       // FLUX.2 [klein] expects multipart input_image_0 and every reference
       // image must be smaller than 512x512. Keep the original in private storage;
       // create a temporary aspect-preserving model input only for this request.
