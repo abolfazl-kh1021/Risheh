@@ -2,8 +2,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { isIP } from "node:net";
 import { db } from "@/lib/db";
 
-export type AiStudioKind = "IMAGE" | "THREE_D";
-export type AiStudioProtocol = "OPENAI_IMAGES_EDIT" | "CLOUDFLARE_WORKERS_AI" | "PHOTOROOM_IMAGE_EDIT" | "CUSTOM_3D_JSON";
+export type AiStudioKind = "IMAGE" | "THREE_D" | "KNOCKOUT";
+export type AiStudioProtocol = "OPENAI_IMAGES_EDIT" | "CLOUDFLARE_WORKERS_AI" | "PHOTOROOM_IMAGE_EDIT" | "CUSTOM_3D_JSON" | "KNOCKOUT_REPLACE_BG";
 
 type ProviderRecord = {
   id: string;
