@@ -7,9 +7,6 @@ import { checkProduct3dEligibility } from "@/lib/3d/permissions";
 import { uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
 
 export const runtime = "nodejs";
-// GLBs are read from private Blob storage and validated server-side.
-// Give the download/inspection transaction enough time on slower connections.
-export const maxDuration = 60;
 export const maxDuration = 60;
 
 const MAX_GLB_BYTES = 45 * 1024 * 1024;
