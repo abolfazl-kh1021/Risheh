@@ -15,7 +15,7 @@ import {
 export const runtime = "nodejs";
 
 function parseStudio(value: unknown): AiStudioKind | null {
-  return value === "IMAGE" || value === "THREE_D" ? value : null;
+  return value === "IMAGE" || value === "THREE_D" || value === "KNOCKOUT" ? value : null;
 }
 
 function safePath(value: unknown, fallback: string): string {
@@ -47,14 +47,14 @@ export async function PUT(req: NextRequest) {
     let providerName = String(body.providerName ?? "").trim().slice(0, 100) || "سرویس هوش مصنوعی";
     let baseUrl = assertSafeProviderBaseUrl(String(body.baseUrl ?? ""));
     let model = String(body.model ?? "").trim().slice(0, 160);
-    let testPath = safePath(body.testPath, studio === "IMAGE" ? "/v1/models" : "/health");
-    let generatePath = safePath(body.generatePath, studio === "IMAGE" ? "/v1/images/edits" : "/v1/3d/generate");
-    let protocol: string = studio === "IMAGE" ? "OPENAI_IMAGES_EDIT" : "CUSTOM_3D_JSON";
+    let testPath = safePath(body.testPath, studio === "THREE_D" ? "/health" : studio === "KNOCKOUT" ? "/health" : "/v1/models");
+    let generatePath = safePath(body.generatePath, studio === "THREE_D" ? "/v1/3d/generate" : studio === "KNOCKOUT" ? "/replace-bg" : "/v1/images/edits");
+    let protocol: string = studio === "IMAGE" ? "OPENAI_IMAGES_EDIT" : studio === "KNOCKOUT" ? "KNOCKOUT_REPLACE_BG" : "CUSTOM_3D_JSON";
 
     // Provider-specific protocols are selected by their official API host.
     // Photoroom's Image Editing API does not require a model field in multipart;
     // keep a stable label for the shared provider settings table.
-    const parsedBase = new URL(baseUrl);
+    const parsedBase = new URL(baseUrl);\n    if (studio === "KNOCKOUT") {\n      if (parsedBase.hostname.toLowerCase() !== "useknockout--api.modal.run" || !["", "/"].includes(parsedBase.pathname)) {\n        throw new Error("برای Knockout فقط آدرس رسمی https://useknockout--api.modal.run مجاز است.");\n      }\n      providerName = "Knockout";\n      baseUrl = "https://useknockout--api.modal.run";\n      model = "Knockout Background Removal";\n      testPath = "/health";\n      generatePath = "/replace-bg";\n      protocol = "KNOCKOUT_REPLACE_BG";\n    } else 
     if (studio === "IMAGE" && parsedBase.hostname.toLowerCase() === "image-api.photoroom.com") {
       if (!["", "/", "/v2/edit", "/v2/account"].includes(parsedBase.pathname)) {
         throw new Error("برای Photoroom فقط آدرس پایه https://image-api.photoroom.com را وارد کنید.");
