@@ -21,78 +21,156 @@ type GlbStats = { meshCount: number; primitiveCount: number; hasTexture: boolean
  * embedded geometry/textures; rejecting external URIs keeps the resulting
  * HTML export portable and prevents a model from fetching arbitrary hosts.
  */
-function inspectGlb(bytes: Buffer): GlbStats {
-  if (bytes.length < 20) throw new Error("فایل خیلی کوچک است و GLB معتبر به نظر نمی‌رسد.");
-  if (bytes.readUInt32LE(0) !== GLB_MAGIC) throw new Error("فایل انتخاب‌شده GLB نیست؛ فایل با امضای glTF شروع نمی‌شود.");
-  if (bytes.readUInt32LE(4) !== 2) throw new Error("فقط فایل‌های GLB نسخه ۲ پشتیبانی می‌شوند.");
-  const declaredLength = bytes.readUInt32LE(8);
-  if (declaredLength !== bytes.length) throw new Error("اندازه ثبت‌شده در سربرگ GLB با اندازه واقعی فایل مطابقت ندارد.");
+const MAX_GLB_JSON_CHUNK_BYTES = 32 * 1024 * 1024;
 
-  let offset = 12;
-  let json: Record<string, unknown> | null = null;
-  let binaryLength = 0;
-  let chunkIndex = 0;
-  while (offset + 8 <= bytes.length) {
-    const chunkLength = bytes.readUInt32LE(offset);
-    const chunkType = bytes.readUInt32LE(offset + 4);
-    offset += 8;
-    if (chunkLength % 4 !== 0 || offset + chunkLength > bytes.length) {
-      throw new Error("ساختار قطعه‌های داخلی GLB خراب یا ناقص است.");
+/**
+ * Validate only the GLB header, JSON chunk and following chunk header.
+ * The object is already stored in private Blob, so downloading the complete
+ * (up to 250 MB) model again just to inspect its metadata is unnecessary.
+ */
+async function inspectGlbStream(
+  stream: ReadableStream<Uint8Array>,
+  fileSize: number,
+): Promise<GlbStats> {
+  const reader = stream.getReader();
+  let buffered = Buffer.alloc(0);
+
+  const readExact = async (length: number): Promise<Buffer> => {
+    if (!Number.isSafeInteger(length) || length < 0) {
+      throw new Error("ساختار قطعه‌های داخلی GLB معتبر نیست.");
     }
-    if (chunkIndex === 0 && chunkType !== JSON_CHUNK) {
-      throw new Error("قطعه JSON در ابتدای فایل GLB پیدا نشد.");
+
+    while (buffered.length < length) {
+      const { done, value } = await reader.read();
+      if (done) throw new Error("فایل GLB ناقص است یا هنگام خواندن پایان یافته است.");
+      if (!value?.byteLength) continue;
+
+      const incoming = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+      buffered = buffered.length ? Buffer.concat([buffered, incoming]) : Buffer.from(incoming);
     }
-    if (chunkType === JSON_CHUNK) {
-      if (json) throw new Error("فایل GLB بیش از یک قطعه JSON دارد.");
-      try {
-        json = JSON.parse(bytes.subarray(offset, offset + chunkLength).toString("utf8")) as Record<string, unknown>;
-      } catch {
-        throw new Error("ساختار JSON داخل فایل GLB معتبر نیست.");
+
+    const result = buffered.subarray(0, length);
+    buffered = buffered.subarray(length);
+    return result;
+  };
+
+  try {
+    if (!Number.isSafeInteger(fileSize) || fileSize < 20) {
+      throw new Error("فایل خیلی کوچک است و GLB معتبر به نظر نمی‌رسد.");
+    }
+
+    const header = await readExact(12);
+    if (header.readUInt32LE(0) !== GLB_MAGIC) {
+      throw new Error("فایل انتخاب‌شده GLB نیست؛ فایل با امضای glTF شروع نمی‌شود.");
+    }
+    if (header.readUInt32LE(4) !== 2) {
+      throw new Error("فقط فایل‌های GLB نسخه ۲ پشتیبانی می‌شوند.");
+    }
+
+    const declaredLength = header.readUInt32LE(8);
+    if (declaredLength !== fileSize) {
+      throw new Error("اندازه ثبت‌شده در سربرگ GLB با اندازه واقعی فایل مطابقت ندارد.");
+    }
+
+    const jsonChunkHeader = await readExact(8);
+    const jsonChunkLength = jsonChunkHeader.readUInt32LE(0);
+    const jsonChunkType = jsonChunkHeader.readUInt32LE(4);
+    if (
+      jsonChunkType !== JSON_CHUNK ||
+      jsonChunkLength % 4 !== 0 ||
+      20 + jsonChunkLength > declaredLength
+    ) {
+      throw new Error("قطعه JSON در ابتدای فایل GLB پیدا نشد یا ساختار آن ناقص است.");
+    }
+    if (jsonChunkLength > MAX_GLB_JSON_CHUNK_BYTES) {
+      throw new Error("بخش اطلاعات GLB بیش از حد بزرگ است و امکان اعتبارسنجی امن آن وجود ندارد.");
+    }
+
+    let json: Record<string, unknown>;
+    try {
+      json = JSON.parse((await readExact(jsonChunkLength)).toString("utf8")) as Record<string, unknown>;
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("GLB")) throw error;
+      throw new Error("ساختار JSON داخل فایل GLB معتبر نیست.");
+    }
+
+    let binaryLength = 0;
+    const nextChunkOffset = 20 + jsonChunkLength;
+    if (nextChunkOffset + 8 <= declaredLength) {
+      const nextChunkHeader = await readExact(8);
+      const nextChunkLength = nextChunkHeader.readUInt32LE(0);
+      const nextChunkType = nextChunkHeader.readUInt32LE(4);
+      if (
+        nextChunkLength % 4 !== 0 ||
+        nextChunkOffset + 8 + nextChunkLength > declaredLength
+      ) {
+        throw new Error("ساختار قطعه‌های داخلی GLB خراب یا ناقص است.");
       }
-    } else if (chunkType === BIN_CHUNK) {
-      binaryLength = chunkLength;
+      if (nextChunkType === BIN_CHUNK) binaryLength = nextChunkLength;
     }
-    offset += chunkLength;
-    chunkIndex += 1;
-  }
-  if (offset !== bytes.length || !json) throw new Error("ساختار فایل GLB کامل نیست.");
 
-  const asset = json.asset as { version?: string } | undefined;
-  if (asset?.version !== "2.0") throw new Error("فایل باید از استاندارد glTF 2.0 استفاده کند.");
-  const meshes = Array.isArray(json.meshes) ? json.meshes as Array<{ primitives?: Array<{ attributes?: Record<string, unknown> }> }> : [];
-  const accessors = Array.isArray(json.accessors) ? json.accessors : [];
-  const buffers = Array.isArray(json.buffers) ? json.buffers as Array<{ byteLength?: number; uri?: string }> : [];
-  const images = Array.isArray(json.images) ? json.images as Array<{ uri?: string }> : [];
+    const asset = json.asset as { version?: string } | undefined;
+    if (asset?.version !== "2.0") throw new Error("فایل باید از استاندارد glTF 2.0 استفاده کند.");
 
-  const primitives = meshes.flatMap((mesh) => Array.isArray(mesh.primitives) ? mesh.primitives : []);
-  if (!meshes.length || !primitives.length) throw new Error("هیچ هندسه سه‌بعدی قابل نمایشی در فایل پیدا نشد.");
-  if (!primitives.some((primitive) => Number.isInteger(primitive.attributes?.POSITION))) {
-    throw new Error("فایل GLB فاقد داده موقعیت رأس‌ها (POSITION) است.");
-  }
-  for (const primitive of primitives) {
-    const positionAccessor = primitive.attributes?.POSITION;
-    if (!Number.isInteger(positionAccessor) || Number(positionAccessor) < 0 || Number(positionAccessor) >= accessors.length) {
-      throw new Error("یکی از مش‌های فایل GLB به داده هندسی معتبر متصل نیست.");
+    const meshes = Array.isArray(json.meshes)
+      ? json.meshes as Array<{ primitives?: Array<{ attributes?: Record<string, unknown> }> }>
+      : [];
+    const accessors = Array.isArray(json.accessors) ? json.accessors : [];
+    const buffers = Array.isArray(json.buffers)
+      ? json.buffers as Array<{ byteLength?: number; uri?: string }>
+      : [];
+    const images = Array.isArray(json.images)
+      ? json.images as Array<{ uri?: string }>
+      : [];
+
+    const primitives = meshes.flatMap((mesh) =>
+      Array.isArray(mesh.primitives) ? mesh.primitives : [],
+    );
+    if (!meshes.length || !primitives.length) {
+      throw new Error("هیچ هندسه سه‌بعدی قابل نمایشی در فایل پیدا نشد.");
     }
-  }
-  if (!buffers.length || buffers.some((buffer) => !Number.isInteger(buffer.byteLength) || Number(buffer.byteLength) <= 0)) {
-    throw new Error("فایل GLB فاقد بافر هندسی معتبر است.");
-  }
-  if (buffers.some((buffer) => buffer.uri && !buffer.uri.startsWith("data:"))) {
-    throw new Error("این GLB به فایل هندسی خارجی وابسته است. از Tripo خروجی GLB با بافت و فایل‌های Embed شده بگیر.");
-  }
-  if (buffers.some((buffer) => !buffer.uri) && binaryLength === 0) {
-    throw new Error("قطعه باینری هندسه داخل GLB پیدا نشد.");
-  }
-  if (images.some((image) => image.uri && !image.uri.startsWith("data:"))) {
-    throw new Error("بافت‌های مدل داخل GLB جاسازی نشده‌اند. هنگام خروجی گرفتن در Tripo گزینه GLB همراه با بافت را انتخاب کن.");
-  }
-  const embeddedBufferBytes = buffers.reduce((sum, buffer) => sum + (Number(buffer.byteLength) || 0), 0);
-  if (embeddedBufferBytes > 0 && binaryLength > 0 && embeddedBufferBytes > binaryLength) {
-    throw new Error("بخشی از داده‌های هندسی GLB ناقص است.");
-  }
+    if (!primitives.some((primitive) => Number.isInteger(primitive.attributes?.POSITION))) {
+      throw new Error("فایل GLB فاقد داده موقعیت رأس‌ها (POSITION) است.");
+    }
+    for (const primitive of primitives) {
+      const positionAccessor = primitive.attributes?.POSITION;
+      if (
+        !Number.isInteger(positionAccessor) ||
+        Number(positionAccessor) < 0 ||
+        Number(positionAccessor) >= accessors.length
+      ) {
+        throw new Error("یکی از مش‌های فایل GLB به داده هندسی معتبر متصل نیست.");
+      }
+    }
+    if (
+      !buffers.length ||
+      buffers.some((buffer) => !Number.isInteger(buffer.byteLength) || Number(buffer.byteLength) <= 0)
+    ) {
+      throw new Error("فایل GLB فاقد بافر هندسی معتبر است.");
+    }
+    if (buffers.some((buffer) => buffer.uri && !buffer.uri.startsWith("data:"))) {
+      throw new Error("این GLB به فایل هندسی خارجی وابسته است. از Tripo خروجی GLB با بافت و فایل‌های Embed شده بگیر.");
+    }
+    const binaryBuffers = buffers.filter((buffer) => !buffer.uri);
+    if (binaryBuffers.length && binaryLength === 0) {
+      throw new Error("قطعه باینری هندسه داخل GLB پیدا نشد.");
+    }
+    const embeddedBufferBytes = binaryBuffers.reduce(
+      (sum, buffer) => sum + (Number(buffer.byteLength) || 0),
+      0,
+    );
+    if (embeddedBufferBytes > binaryLength) {
+      throw new Error("بخشی از داده‌های هندسی GLB ناقص است.");
+    }
+    if (images.some((image) => image.uri && !image.uri.startsWith("data:"))) {
+      throw new Error("بافت‌های مدل داخل GLB جاسازی نشده‌اند. هنگام خروجی گرفتن در Tripo گزینه GLB همراه با بافت را انتخاب کن.");
+    }
 
-  return { meshCount: meshes.length, primitiveCount: primitives.length, hasTexture: images.length > 0 };
+    return { meshCount: meshes.length, primitiveCount: primitives.length, hasTexture: images.length > 0 };
+  } finally {
+    await reader.cancel().catch(() => undefined);
+    reader.releaseLock();
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -166,21 +244,21 @@ export async function POST(req: NextRequest) {
       await del(blobPathname).catch(() => undefined);
       return NextResponse.json({ ok: false, error: "حجم فایل ذخیره‌شده از سقف ۲۵۰ مگابایت بیشتر است." }, { status: 413 });
     }
-    const bytes = Buffer.from(await new Response(blob.stream).arrayBuffer());
-    console.info("[admin-3d-import] private GLB downloaded", {
+    const byteSize = Number(blob.blob.size);
+    console.info("[admin-3d-import] private GLB metadata received", {
       productId,
       modelId,
       fileId,
-      byteSize: bytes.length,
+      byteSize,
     });
-    if (!bytes.length || bytes.length > MAX_GLB_BYTES) {
+    if (!Number.isSafeInteger(byteSize) || byteSize <= 0 || byteSize > MAX_GLB_BYTES) {
       await del(blobPathname).catch(() => undefined);
       return NextResponse.json({ ok: false, error: "حجم فایل باید بیشتر از صفر و حداکثر ۲۵۰ مگابایت باشد." }, { status: 413 });
     }
 
     let stats: GlbStats;
     try {
-      stats = inspectGlb(bytes);
+      stats = await inspectGlbStream(blob.stream, byteSize);
     } catch (error) {
       console.warn("[admin-3d-import] GLB validation rejected", {
         productId,
@@ -207,7 +285,7 @@ export async function POST(req: NextRequest) {
           id: fileId,
           contentType: "model/gltf-binary",
           fileName,
-          byteSize: bytes.length,
+          byteSize,
           data: null,
           blobPathname,
         },
@@ -256,7 +334,7 @@ export async function POST(req: NextRequest) {
           actor: user.phone ?? user.email ?? user.name,
           action: "THREE_D_MODEL_IMPORT_TRIPO",
           target: product.code,
-          detail: "Tripo Studio H2.5 • " + created.id + " • " + bytes.length + " bytes",
+          detail: "Tripo Studio H2.5 • " + created.id + " • " + byteSize + " bytes",
         },
       });
       return created;
