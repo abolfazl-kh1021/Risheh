@@ -261,6 +261,7 @@ export async function POST(req: NextRequest) {
     const existing = await get(blobPathname, { access: "private", useCache: false }).catch(() => null);
     if (!existing || existing.statusCode !== 200 || Number(existing.blob.size) !== totalBytes) {
       if (existing?.statusCode === 200) await del(blobPathname).catch(() => undefined);
+      let chunkProblem: string | null = null;
       let currentIndex = 0;
       let currentReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
       let written = 0;
@@ -277,7 +278,8 @@ export async function POST(req: NextRequest) {
                 const part = await get(chunkPath(currentIndex), { access: "private", useCache: false });
                 const expected = Math.min(CHUNK_BYTES, totalBytes - currentIndex * CHUNK_BYTES);
                 if (!part || part.statusCode !== 200 || !part.stream || Number(part.blob.size) !== expected) {
-                  throw new Error("قطعه " + (currentIndex + 1) + " ناقص یا موجود نیست؛ بارگذاری را دوباره امتحان کن.");
+                  chunkProblem = "قطعه " + (currentIndex + 1) + " ناقص یا موجود نیست.";
+                  throw new Error(chunkProblem);
                 }
                 currentReader = part.stream.getReader();
               }
@@ -301,17 +303,36 @@ export async function POST(req: NextRequest) {
           if (currentReader) await currentReader.cancel().catch(() => undefined);
         },
       });
-      await put(blobPathname, assembled, {
-        access: "private", addRandomSuffix: false, allowOverwrite: true,
-        contentType: "model/gltf-binary", multipart: true,
-      });
+      try {
+        await put(blobPathname, assembled, {
+          access: "private", addRandomSuffix: false, allowOverwrite: true,
+          contentType: "model/gltf-binary", multipart: true,
+        });
+      } catch (putError) {
+        // Another request (double click / earlier attempt) may have finished the
+        // job and removed the slices meanwhile. Use its result instead of failing.
+        const finished = await get(blobPathname, { access: "private", useCache: false }).catch(() => null);
+        const finishedOk = Boolean(finished && finished.statusCode === 200 && Number(finished.blob.size) === totalBytes);
+        if (!finishedOk) {
+          if (chunkProblem) {
+            const created = await db.product3DModel.findUnique({ where: { id: modelId }, select: { id: true, version: true, status: true } });
+            if (created) {
+              return NextResponse.json({ ok: true, id: created.id, version: created.version, status: created.status, message: "این مدل قبلاً وارد ریشه شده است." }, { headers: { "Cache-Control": "no-store" } });
+            }
+            console.warn("[admin-3d-import] slices missing", { fileId, problem: chunkProblem });
+            return NextResponse.json({ ok: false, error: chunkProblem + " فایل ناقص ذخیره شده؛ آن را دوباره انتخاب و بارگذاری کن." }, { status: 409 });
+          }
+          throw putError;
+        }
+      }
       const assembledCheck = await get(blobPathname, { access: "private", useCache: false });
       if (!assembledCheck || assembledCheck.statusCode !== 200 || Number(assembledCheck.blob.size) !== totalBytes) {
         await del(blobPathname).catch(() => undefined);
         throw new Error("بررسی اندازه فایل نهایی پس از سرهم‌سازی ناموفق بود.");
       }
-      await Promise.all(Array.from({ length: chunkCount }, (_, index) => del(chunkPath(index)).catch(() => undefined)));
     }
+    const cleanupChunks = () =>
+      Promise.all(Array.from({ length: chunkCount }, (_, index) => del(chunkPath(index)).catch(() => undefined)));
     const blob = await get(blobPathname, { access: "private", useCache: false });
     if (!blob || blob.statusCode !== 200 || !blob.stream) {
       return NextResponse.json({ ok: false, error: "فایل بارگذاری‌شده در فضای خصوصی ریشه پیدا نشد؛ بارگذاری را دوباره انجام بده." }, { status: 404 });
@@ -343,6 +364,7 @@ export async function POST(req: NextRequest) {
         reason: error instanceof Error ? error.message : String(error),
       });
       await del(blobPathname).catch(() => undefined);
+      await cleanupChunks();
       return NextResponse.json({
         ok: false,
         error: error instanceof Error ? error.message : "اعتبارسنجی فایل GLB ناموفق بود.",
@@ -416,6 +438,7 @@ export async function POST(req: NextRequest) {
       return created;
     });
 
+    await cleanupChunks();
     return NextResponse.json({
       ok: true,
       id: row.id,
