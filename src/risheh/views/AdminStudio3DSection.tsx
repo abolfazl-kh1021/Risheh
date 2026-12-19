@@ -2,20 +2,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MSymbol } from "@/components/icons";
-import { upload } from "@vercel/blob/client";
 import { faDateTime } from "@/lib/fa";
 import type { AppData, ArtworkDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 
 
-// GLB upload tuning: chunked upload + stall watchdog + automatic retry.
-// Use a direct upload first for mid-sized GLBs, then automatically fall back to multipart on retry.
-// Multipart uploads split the file into independently retried parts, avoiding a single long PUT.
-const MULTIPART_THRESHOLD_BYTES = 5 * 1024 * 1024;
-const UPLOAD_STALL_NOTE_MS = 20_000;
-const UPLOAD_STALL_ABORT_MS = 75_000;
-const MAX_UPLOAD_ATTEMPTS = 3;
+// Keep every request below the serverless request-body limit.
+const GLB_CHUNK_BYTES = 3 * 1024 * 1024;
+const GLB_CHUNK_CONCURRENCY = 3;
+const GLB_CHUNK_RETRIES = 5;
 
 type Props = { data: AppData; refresh: () => void; navigate: (to: string) => void };
 type ModelRow = {
@@ -167,96 +163,89 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
           modelId: crypto.randomUUID(),
           fileId: crypto.randomUUID(),
         };
-        const pathname = "risheh/studio/3d-models/" + session.fileId + "/tripo-model.glb";
+        const chunkCount = Math.ceil(glbFile.size / GLB_CHUNK_BYTES);
         setUploadStage("uploading");
         uploadCancelledRef.current = false;
-        let uploadDone = false;
-        for (let attempt = 1; attempt <= MAX_UPLOAD_ATTEMPTS && !uploadDone; attempt++) {
-          const controller = new AbortController();
-          uploadAbortRef.current = controller;
-          let stalled = false;
-          let lastProgressAt = Date.now();
-          if (attempt > 1) {
-            // Honest progress for a fresh attempt instead of a stale, higher value.
-            uploadProgressRef.current = 0;
-            setUploadProgress(0);
-            setUploadBytes(null);
+        const controller = new AbortController();
+        uploadAbortRef.current = controller;
+        let completedBytes = 0;
+        let nextIndex = 0;
+        const uploadOne = async (index: number) => {
+          const offset = index * GLB_CHUNK_BYTES;
+          const part = glbFile.slice(offset, Math.min(offset + GLB_CHUNK_BYTES, glbFile.size));
+          let lastError: unknown = null;
+          for (let attempt = 1; attempt <= GLB_CHUNK_RETRIES; attempt++) {
+            if (controller.signal.aborted) throw new DOMException("Upload cancelled", "AbortError");
+            try {
+              const response = await fetch(
+                "/api/admin/3d-models/import/chunk?fileId=" + encodeURIComponent(session!.fileId) +
+                  "&index=" + index + "&count=" + chunkCount,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/octet-stream" },
+                  body: part,
+                  cache: "no-store",
+                  signal: AbortSignal.any([controller.signal, AbortSignal.timeout(90_000)]),
+                },
+              );
+              const result = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
+              if (!response.ok || !result?.ok) {
+                const error = new Error(result?.error || "ارسال قطعه " + (index + 1) + " ناموفق بود.");
+                if (response.status < 500 && response.status !== 408 && response.status !== 429) throw error;
+                throw error;
+              }
+              completedBytes += part.size;
+              uploadProgressRef.current = Math.min(90, Math.floor((completedBytes / glbFile.size) * 90));
+              setUploadProgress(uploadProgressRef.current);
+              setUploadBytes({ done: completedBytes, total: glbFile.size });
+              setUploadNote(null);
+              return;
+            } catch (error) {
+              if (controller.signal.aborted) throw new DOMException("Upload cancelled", "AbortError");
+              lastError = error;
+              if (attempt === GLB_CHUNK_RETRIES) break;
+              setUploadNote("در حال تلاش مجدد برای قطعه " + (index + 1) + " از " + chunkCount + " (" + attempt + "/" + GLB_CHUNK_RETRIES + ")…");
+              await new Promise((resolve) => window.setTimeout(resolve, Math.min(8000, 700 * 2 ** (attempt - 1))));
+            }
           }
-          // Watchdog: a stalled connection must not hang forever.
-          const watchdog = window.setInterval(() => {
-            const idle = Date.now() - lastProgressAt;
-            if (idle > UPLOAD_STALL_ABORT_MS) {
-              stalled = true;
-              controller.abort();
-            } else if (idle > UPLOAD_STALL_NOTE_MS) {
-              setUploadNote("اتصال کند یا قطع شده است. اگر ادامه پیدا نکند، بارگذاری خودکار دوباره شروع می‌شود (تلاش " + attempt + " از " + MAX_UPLOAD_ATTEMPTS + ").");
-            }
-          }, 2000);
-          try {
-            await upload(pathname, glbFile, {
-              access: "private",
-              handleUploadUrl: "/api/admin/3d-models/import/upload",
-              contentType: "model/gltf-binary",
-              clientPayload: JSON.stringify(session),
-              // Chunked (8 MB parts, parallel, each part retried on its own).
-              // A single PUT restarts from 0% whenever the connection hiccups.
-              // If the first direct attempt stalls or fails, switch to multipart on the next attempt.
-              multipart: glbFile.size > MULTIPART_THRESHOLD_BYTES && attempt > 1,
-              abortSignal: controller.signal,
-              onUploadProgress: ({ percentage, loaded, total }) => {
-                lastProgressAt = Date.now();
-                const safePercentage = Number.isFinite(percentage)
-                  ? Math.max(0, Math.min(100, percentage))
-                  : 0;
-                const visiblePercentage = Math.min(90, Math.round(safePercentage * 0.9));
-                // Part retries may reset an individual part's byte counter.
-                // Never let the visible progress move backwards within one attempt.
-                uploadProgressRef.current = Math.max(uploadProgressRef.current, visiblePercentage);
-                setUploadProgress(uploadProgressRef.current);
-                setUploadBytes({ done: loaded, total });
-                setUploadNote(null);
-              },
-            });
-            uploadDone = true;
-          } catch (uploadErr) {
-            if (uploadCancelledRef.current) {
-              throw new DOMException("Upload cancelled", "AbortError");
-            }
-            const text = uploadErr instanceof Error ? uploadErr.message : "";
-            const statusCode = uploadErr && typeof uploadErr === "object"
-              ? Number((uploadErr as { status?: number; statusCode?: number }).statusCode ??
-                (uploadErr as { status?: number }).status ?? 0)
-              : 0;
-            const isNetworkIssue = stalled || /network|fetch|timeout|timed out|aborted|unknown|load failed/i.test(text);
-            const isRetryable = isNetworkIssue || statusCode === 408 || statusCode === 429 || statusCode >= 500;
-            if (!isRetryable || attempt >= MAX_UPLOAD_ATTEMPTS) {
-              throw stalled
-                ? new Error("اتصال به فضای ذخیره‌سازی قطع شد و پس از چند تلاش برقرار نشد. اینترنت/VPN را بررسی کن و دوباره امتحان کن.")
-                : uploadErr;
-            }
-            setUploadNote("ارتباط قطع شد؛ در حال تلاش مجدد (" + (attempt + 1) + " از " + MAX_UPLOAD_ATTEMPTS + ")…");
-            // Back off briefly so transient CDN/network errors do not trigger an immediate retry storm.
-            await new Promise((resolve) => window.setTimeout(resolve, 1200 * attempt));
-          } finally {
-            window.clearInterval(watchdog);
+          throw lastError instanceof Error ? lastError : new Error("ارسال یکی از قطعه‌های فایل ناموفق بود.");
+        };
+        const worker = async () => {
+          while (true) {
+            if (controller.signal.aborted) throw new DOMException("Upload cancelled", "AbortError");
+            const index = nextIndex++;
+            if (index >= chunkCount) return;
+            await uploadOne(index);
           }
+        };
+        try {
+          await Promise.all(Array.from({ length: Math.min(GLB_CHUNK_CONCURRENCY, chunkCount) }, () => worker()));
+        } catch (error) {
+          controller.abort();
+          await fetch("/api/admin/3d-models/import/chunk?fileId=" + encodeURIComponent(session.fileId) + "&count=" + chunkCount, {
+            method: "DELETE", cache: "no-store",
+          }).catch(() => undefined);
+          throw error;
+        } finally {
+          uploadAbortRef.current = null;
         }
-        uploadAbortRef.current = null;
 
         blobUploaded = true;
         setPendingImport(session);
-        uploadProgressRef.current = Math.max(uploadProgressRef.current, 92);
+        uploadProgressRef.current = 92;
         setUploadProgress(uploadProgressRef.current);
-      }
 
-      setUploadStage("finalizing");
       uploadProgressRef.current = Math.max(uploadProgressRef.current, 95);
       setUploadProgress(uploadProgressRef.current);
 
       const response = await fetch("/api/admin/3d-models/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(session),
+        body: JSON.stringify({
+          ...session,
+          chunkCount: glbFile ? Math.ceil(glbFile.size / GLB_CHUNK_BYTES) : undefined,
+          totalBytes: glbFile?.size,
+        }),
         cache: "no-store",
       });
       const json = await response.json().catch(() => null) as { ok?: boolean; error?: string; message?: string } | null;
