@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
@@ -17,6 +18,7 @@ type UploadPayload = {
 };
 
 export async function POST(request: NextRequest) {
+  const requestId = randomUUID();
   try {
     const body = await request.json() as HandleUploadBody;
     const result = await handleUpload({
@@ -85,10 +87,20 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json(result, {
+      headers: { "Cache-Control": "no-store", "X-Upload-Request-Id": requestId },
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : "صدور مجوز بارگذاری فایل ناموفق بود.";
-    console.error("[admin-3d-upload] token generation failed:", error);
-    return NextResponse.json({ error: message }, { status: 400, headers: { "Cache-Control": "no-store" } });
+    const status = /دسترسی مدیر|دسترسی مدیریتی|admin/i.test(message) ? 403 : 400;
+    console.error("[admin-3d-upload] token generation failed", {
+      requestId,
+      name: error instanceof Error ? error.name : "UnknownError",
+      message,
+    });
+    return NextResponse.json(
+      { error: message, requestId },
+      { status, headers: { "Cache-Control": "no-store", "X-Upload-Request-Id": requestId } },
+    );
   }
 }
