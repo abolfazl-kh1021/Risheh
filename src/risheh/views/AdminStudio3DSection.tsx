@@ -463,7 +463,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                     </p>
                   )}
                   {uploading && uploadNote && <p role="status" className="mt-2 rounded-lg bg-secondary/10 p-2 text-[10px] leading-5 text-on-surface-variant">{uploadNote}</p>}
-                  {uploading && uploadStage === "finalizing" && <p className="mt-2 text-[10px] leading-5 text-on-surface-variant">این مرحله فایل را از فضای خصوصی می‌خواند، ساختار GLB و بافت‌ها را بررسی می‌کند و مدل را در صف بازبینی ثبت می‌کند. درصد ۱۰۰ فقط پس از ثبت موفق نمایش داده می‌شود.</p>}
+                  {uploading && uploadStage === "finalizing" && <p className="mt-2 text-[10px] leading-5 text-on-surface-variant">برای جلوگیری از دانلود دوباره فایل‌های حجیم، سرور فقط سربرگ و بخش اطلاعات GLB را از فضای خصوصی می‌خواند و سپس مدل را ثبت می‌کند. درصد ۱۰۰ پس از ثبت موفق نمایش داده می‌شود.</p>}
                   {uploadError && <p role="alert" className="mt-2 rounded-lg bg-error-container/70 p-2 text-[10px] leading-5 text-on-error-container">{uploadError}</p>}
                 </div>
               )}
