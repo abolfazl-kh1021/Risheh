@@ -40,6 +40,8 @@ type PendingImport = {
   imageIndex: number;
   modelId: string;
   fileId: string;
+  chunkCount: number;
+  totalBytes: number;
 };
 
 const STATUS: Record<string, { title: string; className: string }> = {
@@ -162,8 +164,10 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
           imageIndex,
           modelId: crypto.randomUUID(),
           fileId: crypto.randomUUID(),
+          chunkCount: Math.ceil(glbFile.size / GLB_CHUNK_BYTES),
+          totalBytes: glbFile.size,
         };
-        const chunkCount = Math.ceil(glbFile.size / GLB_CHUNK_BYTES);
+        const chunkCount = session.chunkCount;
         setUploadStage("uploading");
         uploadCancelledRef.current = false;
         const controller = new AbortController();
@@ -234,6 +238,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
         setPendingImport(session);
         uploadProgressRef.current = 92;
         setUploadProgress(uploadProgressRef.current);
+      }
 
       uploadProgressRef.current = Math.max(uploadProgressRef.current, 95);
       setUploadProgress(uploadProgressRef.current);
@@ -243,8 +248,8 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...session,
-          chunkCount: glbFile ? Math.ceil(glbFile.size / GLB_CHUNK_BYTES) : undefined,
-          totalBytes: glbFile?.size,
+          chunkCount: session.chunkCount,
+          totalBytes: session.totalBytes,
         }),
         cache: "no-store",
       });
