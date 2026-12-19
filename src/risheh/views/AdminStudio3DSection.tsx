@@ -10,7 +10,8 @@ import { useToast } from "@/hooks/use-toast";
 
 
 // GLB upload tuning: chunked upload + stall watchdog + automatic retry.
-const MULTIPART_THRESHOLD_BYTES = 5 * 1024 * 1024;
+// Vercel recommends multipart for files above 100 MB. 20–50 MB GLBs use a single direct browser upload.
+const MULTIPART_THRESHOLD_BYTES = 100 * 1024 * 1024;
 const UPLOAD_STALL_NOTE_MS = 20_000;
 const UPLOAD_STALL_ABORT_MS = 75_000;
 const MAX_UPLOAD_ATTEMPTS = 3;
@@ -220,13 +221,20 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
               throw new DOMException("Upload cancelled", "AbortError");
             }
             const text = uploadErr instanceof Error ? uploadErr.message : "";
+            const statusCode = uploadErr && typeof uploadErr === "object"
+              ? Number((uploadErr as { status?: number; statusCode?: number }).statusCode ??
+                (uploadErr as { status?: number }).status ?? 0)
+              : 0;
             const isNetworkIssue = stalled || /network|fetch|timeout|timed out|aborted|unknown|load failed/i.test(text);
-            if (!isNetworkIssue || attempt >= MAX_UPLOAD_ATTEMPTS) {
+            const isRetryable = isNetworkIssue || statusCode === 408 || statusCode === 429 || statusCode >= 500;
+            if (!isRetryable || attempt >= MAX_UPLOAD_ATTEMPTS) {
               throw stalled
                 ? new Error("اتصال به فضای ذخیره‌سازی قطع شد و پس از چند تلاش برقرار نشد. اینترنت/VPN را بررسی کن و دوباره امتحان کن.")
                 : uploadErr;
             }
             setUploadNote("ارتباط قطع شد؛ در حال تلاش مجدد (" + (attempt + 1) + " از " + MAX_UPLOAD_ATTEMPTS + ")…");
+            // Back off briefly so transient CDN/network errors do not trigger an immediate retry storm.
+            await new Promise((resolve) => window.setTimeout(resolve, 1200 * attempt));
           } finally {
             window.clearInterval(watchdog);
           }
