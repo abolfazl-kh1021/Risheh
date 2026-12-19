@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import { del, get } from "@vercel/blob";
+import { del, get, put } from "@vercel/blob";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { checkProduct3dEligibility } from "@/lib/3d/permissions";
@@ -10,6 +10,9 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 const MAX_GLB_BYTES = 250 * 1024 * 1024;
+const CHUNK_BYTES = 3 * 1024 * 1024;
+const MAX_CHUNKS = Math.ceil(MAX_GLB_BYTES / CHUNK_BYTES);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const GLB_MAGIC = 0x46546c67;
 const JSON_CHUNK = 0x4e4f534a;
 const BIN_CHUNK = 0x004e4942;
@@ -195,19 +198,20 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json().catch(() => null) as {
-    productId?: string;
-    imageIndex?: number;
-    modelId?: string;
-    fileId?: string;
+    productId?: string; imageIndex?: number; modelId?: string; fileId?: string;
+    chunkCount?: number; totalBytes?: number;
   } | null;
   const productId = String(body?.productId || "").trim();
   const modelId = String(body?.modelId || "").trim();
   const fileId = String(body?.fileId || "").trim();
   const imageIndex = Number(body?.imageIndex);
-  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const chunkCount = Number(body?.chunkCount);
+  const totalBytes = Number(body?.totalBytes);
 
-  if (!productId || !uuidPattern.test(modelId) || !uuidPattern.test(fileId) ||
-      !Number.isInteger(imageIndex) || imageIndex < 0) {
+  if (!productId || !UUID_PATTERN.test(modelId) || !UUID_PATTERN.test(fileId) ||
+      !Number.isInteger(imageIndex) || imageIndex < 0 || !Number.isSafeInteger(totalBytes) ||
+      totalBytes < 20 || totalBytes > MAX_GLB_BYTES || !Number.isInteger(chunkCount) ||
+      chunkCount !== Math.ceil(totalBytes / CHUNK_BYTES) || chunkCount > MAX_CHUNKS) {
     return NextResponse.json({ ok: false, error: "اطلاعات نهایی‌سازی فایل معتبر نیست." }, { status: 400 });
   }
 
@@ -250,7 +254,63 @@ export async function POST(req: NextRequest) {
   if (active) return NextResponse.json({ ok: false, error: "برای این محصول یک عملیات سه‌بعدی در حال اجراست." }, { status: 409 });
 
   const blobPathname = "risheh/studio/3d-models/" + fileId + "/tripo-model.glb";
+  const chunkPath = (index: number) => "risheh/studio/3d-models/" + fileId + "/chunks/" + index + ".part";
   try {
+    // Assemble small private chunks into the final private GLB using a streaming reader.
+    const existing = await get(blobPathname, { access: "private", useCache: false }).catch(() => null);
+    if (!existing || existing.statusCode !== 200 || Number(existing.blob.size) !== totalBytes) {
+      if (existing?.statusCode === 200) await del(blobPathname).catch(() => undefined);
+      let currentIndex = 0;
+      let currentReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+      let written = 0;
+      const assembled = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          try {
+            while (true) {
+              if (!currentReader) {
+                if (currentIndex >= chunkCount) {
+                  if (written !== totalBytes) throw new Error("حجم نهایی قطعه‌ها با حجم فایل مطابقت ندارد.");
+                  controller.close();
+                  return;
+                }
+                const part = await get(chunkPath(currentIndex), { access: "private", useCache: false });
+                const expected = Math.min(CHUNK_BYTES, totalBytes - currentIndex * CHUNK_BYTES);
+                if (!part || part.statusCode !== 200 || !part.stream || Number(part.blob.size) !== expected) {
+                  throw new Error("قطعه " + (currentIndex + 1) + " ناقص یا موجود نیست؛ بارگذاری را دوباره امتحان کن.");
+                }
+                currentReader = part.stream.getReader();
+              }
+              const result = await currentReader.read();
+              if (result.done) {
+                currentReader.releaseLock();
+                currentReader = null;
+                currentIndex += 1;
+                continue;
+              }
+              if (result.value?.byteLength) {
+                written += result.value.byteLength;
+                if (written > totalBytes) throw new Error("حجم قطعه‌های دریافتی بیش از مقدار اعلام‌شده است.");
+                controller.enqueue(result.value);
+                return;
+              }
+            }
+          } catch (error) { controller.error(error); }
+        },
+        async cancel() {
+          if (currentReader) await currentReader.cancel().catch(() => undefined);
+        },
+      });
+      await put(blobPathname, assembled, {
+        access: "private", addRandomSuffix: false, allowOverwrite: true,
+        contentType: "model/gltf-binary", multipart: true,
+      });
+      const assembledCheck = await get(blobPathname, { access: "private", useCache: false });
+      if (!assembledCheck || assembledCheck.statusCode !== 200 || Number(assembledCheck.blob.size) !== totalBytes) {
+        await del(blobPathname).catch(() => undefined);
+        throw new Error("بررسی اندازه فایل نهایی پس از سرهم‌سازی ناموفق بود.");
+      }
+      await Promise.all(Array.from({ length: chunkCount }, (_, index) => del(chunkPath(index)).catch(() => undefined)));
+    }
     const blob = await get(blobPathname, { access: "private", useCache: false });
     if (!blob || blob.statusCode !== 200 || !blob.stream) {
       return NextResponse.json({ ok: false, error: "فایل بارگذاری‌شده در فضای خصوصی ریشه پیدا نشد؛ بارگذاری را دوباره انجام بده." }, { status: 404 });
