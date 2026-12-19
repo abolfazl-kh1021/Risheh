@@ -27,13 +27,14 @@ export async function POST(req: NextRequest) {
   if (!UUID_PATTERN.test(fileId) || !Number.isInteger(index) || !Number.isInteger(count) || count < 1 || count > MAX_CHUNKS || index < 0 || index >= count) {
     return NextResponse.json({ ok: false, error: "شناسه یا شماره قطعه معتبر نیست." }, { status: 400 });
   }
-  const declaredLength = Number(req.headers.get("content-length") || 0);
-  if (!Number.isSafeInteger(declaredLength) || declaredLength < 1 || declaredLength > CHUNK_BYTES) {
+  const declaredHeader = req.headers.get("content-length");
+  const declaredLength = declaredHeader === null ? null : Number(declaredHeader);
+  if (declaredLength !== null && (!Number.isSafeInteger(declaredLength) || declaredLength < 1 || declaredLength > CHUNK_BYTES)) {
     return NextResponse.json({ ok: false, error: "اندازه قطعه ارسالی معتبر نیست." }, { status: 413 });
   }
   try {
     const bytes = new Uint8Array(await req.arrayBuffer());
-    if (bytes.byteLength !== declaredLength || bytes.byteLength > CHUNK_BYTES) {
+    if (!bytes.byteLength || bytes.byteLength > CHUNK_BYTES || (declaredLength !== null && bytes.byteLength !== declaredLength)) {
       return NextResponse.json({ ok: false, error: "اندازه واقعی قطعه با مقدار اعلام‌شده مطابقت ندارد." }, { status: 400 });
     }
     await put(chunkPath(fileId, index), bytes, {
