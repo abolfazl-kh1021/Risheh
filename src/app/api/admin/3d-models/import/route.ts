@@ -33,24 +33,36 @@ async function inspectGlbStream(
   fileSize: number,
 ): Promise<GlbStats> {
   const reader = stream.getReader();
-  let buffered = Buffer.alloc(0);
+  const bufferedChunks: Buffer[] = [];
+  let bufferedLength = 0;
 
   const readExact = async (length: number): Promise<Buffer> => {
     if (!Number.isSafeInteger(length) || length < 0) {
       throw new Error("ساختار قطعه‌های داخلی GLB معتبر نیست.");
     }
 
-    while (buffered.length < length) {
+    while (bufferedLength < length) {
       const { done, value } = await reader.read();
       if (done) throw new Error("فایل GLB ناقص است یا هنگام خواندن پایان یافته است.");
       if (!value?.byteLength) continue;
 
-      const incoming = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
-      buffered = buffered.length ? Buffer.concat([buffered, incoming]) : Buffer.from(incoming);
+      bufferedChunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+      bufferedLength += value.byteLength;
     }
 
-    const result = buffered.subarray(0, length);
-    buffered = buffered.subarray(length);
+    const result = Buffer.allocUnsafe(length);
+    let copied = 0;
+    while (copied < length) {
+      const chunk = bufferedChunks[0];
+      const bytesToCopy = Math.min(chunk.byteLength, length - copied);
+      chunk.copy(result, copied, 0, bytesToCopy);
+      copied += bytesToCopy;
+      bufferedLength -= bytesToCopy;
+
+      if (bytesToCopy === chunk.byteLength) bufferedChunks.shift();
+      else bufferedChunks[0] = chunk.subarray(bytesToCopy);
+    }
+
     return result;
   };
 
@@ -105,6 +117,9 @@ async function inspectGlbStream(
         nextChunkOffset + 8 + nextChunkLength > declaredLength
       ) {
         throw new Error("ساختار قطعه‌های داخلی GLB خراب یا ناقص است.");
+      }
+      if (nextChunkType === JSON_CHUNK) {
+        throw new Error("فایل GLB بیش از یک قطعه JSON دارد.");
       }
       if (nextChunkType === BIN_CHUNK) binaryLength = nextChunkLength;
     }
