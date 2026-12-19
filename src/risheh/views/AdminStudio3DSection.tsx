@@ -8,10 +8,48 @@ import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 
 
-// Keep every request below the serverless request-body limit.
-const GLB_CHUNK_BYTES = 3 * 1024 * 1024;
+// Small slices + progress-based timeout: finishes even on very slow upstream
+// connections, and a retry resumes with the slices that are already stored.
+const GLB_CHUNK_BYTES = 1024 * 1024;
 const GLB_CHUNK_CONCURRENCY = 3;
-const GLB_CHUNK_RETRIES = 5;
+const GLB_CHUNK_RETRIES = 6;
+const GLB_IDLE_TIMEOUT_MS = 45_000; // no bytes leaving the browser for this long = stalled
+const GLB_RESPONSE_TIMEOUT_MS = 60_000; // waiting for the server after the slice was sent
+
+class ChunkFatalError extends Error {}
+
+function postChunk(url: string, body: Blob, signal: AbortSignal, onProgress: (loaded: number) => void): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    let timer: number | undefined;
+    const cleanup = () => { window.clearTimeout(timer); signal.removeEventListener("abort", onAbort); };
+    const fail = (error: Error) => { cleanup(); reject(error); };
+    const arm = (ms: number, message: string) => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => { xhr.abort(); fail(new Error(message)); }, ms);
+    };
+    const onAbort = () => { xhr.abort(); fail(new DOMException("Upload cancelled", "AbortError")); };
+    signal.addEventListener("abort", onAbort);
+    xhr.open("POST", url);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.upload.onprogress = (event) => {
+      arm(GLB_IDLE_TIMEOUT_MS, "ارسال داده متوقف شد (اینترنت بسیار کند یا قطع است).");
+      onProgress(event.loaded);
+    };
+    xhr.upload.onload = () => arm(GLB_RESPONSE_TIMEOUT_MS, "سرور پس از دریافت قطعه پاسخ نداد.");
+    xhr.onerror = () => fail(new Error("ارتباط با سرور قطع شد."));
+    xhr.onload = () => {
+      let result: { ok?: boolean; error?: string } | null = null;
+      try { result = JSON.parse(xhr.responseText); } catch { result = null; }
+      if (xhr.status >= 200 && xhr.status < 300 && result?.ok) { cleanup(); resolve(); return; }
+      const message = result?.error || "پاسخ سرور نامعتبر بود (کد " + xhr.status + ").";
+      const retryable = xhr.status >= 500 || xhr.status === 408 || xhr.status === 429 || xhr.status === 0;
+      fail(retryable ? new Error(message) : new ChunkFatalError(message));
+    };
+    arm(GLB_IDLE_TIMEOUT_MS, "ارسال داده شروع نشد (اینترنت بسیار کند یا قطع است).");
+    xhr.send(body);
+  });
+}
 
 type Props = { data: AppData; refresh: () => void; navigate: (to: string) => void };
 type ModelRow = {
@@ -73,6 +111,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
   const uploadAbortRef = useRef<AbortController | null>(null);
   const uploadCancelledRef = useRef(false);
   const uploadProgressRef = useRef(0);
+  const uploadResumeRef = useRef<{ fileKey: string; fileId: string; modelId: string; chunkCount: number; done: Set<number> } | null>(null);
   const [glbFile, setGlbFile] = useState<File | null>(null);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
   const [tripoPrompt, setTripoPrompt] = useState("Create a highly detailed 3D model of the exact subject in the reference image. Preserve the original artwork, text, inscriptions, symbols, colors, patterns, proportions and all visible details without redesigning them. Add believable thickness and side geometry while keeping the front surface faithful to the image. Use clean, realistic geometry and high-resolution textures. Do not invent extra ornaments, objects, text, logos or background elements. Export as a textured GLB.");
@@ -130,6 +169,16 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
     return () => window.clearInterval(timer);
   }, [hasActiveJob, selected, reload]);
 
+  const discardUploadResume = () => {
+    const old = uploadResumeRef.current;
+    uploadResumeRef.current = null;
+    if (old) {
+      void fetch("/api/admin/3d-models/import/chunk?fileId=" + encodeURIComponent(old.fileId) + "&count=" + old.chunkCount, {
+        method: "DELETE", cache: "no-store",
+      }).catch(() => undefined);
+    }
+  };
+
   const importGlb = async () => {
     if (!selected || !image || uploading) return;
 
@@ -159,63 +208,77 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
     try {
       if (!session) {
         if (!glbFile) throw new Error("فایل GLB انتخاب نشده است.");
+        const chunkCount = Math.ceil(glbFile.size / GLB_CHUNK_BYTES);
+        const fileKey = glbFile.name + ":" + glbFile.size + ":" + glbFile.lastModified;
+        let upload = uploadResumeRef.current;
+        if (!upload || upload.fileKey !== fileKey) {
+          discardUploadResume();
+          upload = { fileKey, fileId: crypto.randomUUID(), modelId: crypto.randomUUID(), chunkCount, done: new Set<number>() };
+          uploadResumeRef.current = upload;
+        }
+        const resume = upload;
         session = {
           productId: selected.id,
           imageIndex,
-          modelId: crypto.randomUUID(),
-          fileId: crypto.randomUUID(),
-          chunkCount: Math.ceil(glbFile.size / GLB_CHUNK_BYTES),
+          modelId: resume.modelId,
+          fileId: resume.fileId,
+          chunkCount,
           totalBytes: glbFile.size,
         };
-        const chunkCount = session.chunkCount;
+        const fileSize = glbFile.size;
+        const sizeOf = (index: number) => Math.min(GLB_CHUNK_BYTES, fileSize - index * GLB_CHUNK_BYTES);
         setUploadStage("uploading");
         uploadCancelledRef.current = false;
         const controller = new AbortController();
         uploadAbortRef.current = controller;
-        let completedBytes = 0;
+        const inflight = new Map<number, number>();
+        const paint = () => {
+          let sent = 0;
+          resume.done.forEach((i) => { sent += sizeOf(i); });
+          inflight.forEach((v) => { sent += v; });
+          uploadProgressRef.current = Math.max(uploadProgressRef.current, Math.min(90, Math.floor((sent / fileSize) * 90)));
+          setUploadProgress(uploadProgressRef.current);
+          setUploadBytes({ done: sent, total: fileSize });
+        };
+        if (resume.done.size > 0) {
+          uploadProgressRef.current = 0;
+          setUploadNote("ادامه از قطعه‌های ذخیره‌شده قبلی (" + resume.done.size + " از " + chunkCount + ")");
+        }
+        paint();
         let nextIndex = 0;
         const uploadOne = async (index: number) => {
+          if (resume.done.has(index)) return;
           const offset = index * GLB_CHUNK_BYTES;
-          const part = glbFile.slice(offset, Math.min(offset + GLB_CHUNK_BYTES, glbFile.size));
+          const part = glbFile.slice(offset, offset + sizeOf(index));
           let lastError: unknown = null;
           for (let attempt = 1; attempt <= GLB_CHUNK_RETRIES; attempt++) {
             if (controller.signal.aborted) throw new DOMException("Upload cancelled", "AbortError");
             try {
-              const response = await fetch(
-                "/api/admin/3d-models/import/chunk?fileId=" + encodeURIComponent(session!.fileId) +
-                  "&index=" + index + "&count=" + chunkCount,
-                {
-                  method: "POST",
-                  headers: { "Content-Type": "application/octet-stream" },
-                  body: part,
-                  cache: "no-store",
-                  signal: AbortSignal.any([controller.signal, AbortSignal.timeout(90_000)]),
-                },
+              await postChunk(
+                "/api/admin/3d-models/import/chunk?fileId=" + encodeURIComponent(resume.fileId) + "&index=" + index + "&count=" + chunkCount,
+                part,
+                controller.signal,
+                (loaded) => { inflight.set(index, loaded); paint(); },
               );
-              const result = await response.json().catch(() => null) as { ok?: boolean; error?: string } | null;
-              if (!response.ok || !result?.ok) {
-                const error = new Error(result?.error || "ارسال قطعه " + (index + 1) + " ناموفق بود.");
-                if (response.status < 500 && response.status !== 408 && response.status !== 429) throw error;
-                throw error;
-              }
-              completedBytes += part.size;
-              uploadProgressRef.current = Math.min(90, Math.floor((completedBytes / glbFile.size) * 90));
-              setUploadProgress(uploadProgressRef.current);
-              setUploadBytes({ done: completedBytes, total: glbFile.size });
+              inflight.delete(index);
+              resume.done.add(index);
+              paint();
               setUploadNote(null);
               return;
             } catch (error) {
+              inflight.delete(index);
               if (controller.signal.aborted) throw new DOMException("Upload cancelled", "AbortError");
+              if (error instanceof ChunkFatalError) throw error;
               lastError = error;
               if (attempt === GLB_CHUNK_RETRIES) break;
-              setUploadNote("در حال تلاش مجدد برای قطعه " + (index + 1) + " از " + chunkCount + " (" + attempt + "/" + GLB_CHUNK_RETRIES + ")…");
-              await new Promise((resolve) => window.setTimeout(resolve, Math.min(8000, 700 * 2 ** (attempt - 1))));
+              setUploadNote("تلاش مجدد برای قطعه " + (index + 1) + " از " + chunkCount + " (" + attempt + "/" + GLB_CHUNK_RETRIES + ")…");
+              await new Promise((r) => window.setTimeout(r, Math.min(6000, 700 * 2 ** (attempt - 1))));
             }
           }
           throw lastError instanceof Error ? lastError : new Error("ارسال یکی از قطعه‌های فایل ناموفق بود.");
         };
         const worker = async () => {
-          while (true) {
+          for (;;) {
             if (controller.signal.aborted) throw new DOMException("Upload cancelled", "AbortError");
             const index = nextIndex++;
             if (index >= chunkCount) return;
@@ -226,13 +289,12 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
           await Promise.all(Array.from({ length: Math.min(GLB_CHUNK_CONCURRENCY, chunkCount) }, () => worker()));
         } catch (error) {
           controller.abort();
-          await fetch("/api/admin/3d-models/import/chunk?fileId=" + encodeURIComponent(session.fileId) + "&count=" + chunkCount, {
-            method: "DELETE", cache: "no-store",
-          }).catch(() => undefined);
+          // Stored slices are kept: pressing the upload button again resumes from them.
           throw error;
         } finally {
           uploadAbortRef.current = null;
         }
+        uploadResumeRef.current = null; // everything is stored; finalization has its own retry
 
         blobUploaded = true;
         setPendingImport(session);
@@ -488,7 +550,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                 className="block w-full text-xs text-primary file:ml-3 file:rounded-lg file:border-0 file:bg-primary file:px-3 file:py-2 file:text-[10px] file:font-bold file:text-on-primary"
               />
               {glbFile && <p className="mt-2 text-[10px] text-secondary" dir="ltr">{glbFile.name} • {(glbFile.size / (1024 * 1024)).toFixed(2)} MB</p>}
-              <p className="mt-2 text-[10px] leading-5 text-outline">حداکثر حجم ۲۵۰ مگابایت است. فایل GLB باید هندسه و بافت‌ها را داخل خودش داشته باشد؛ فایل‌های وابسته خارجی پذیرفته نمی‌شوند. انتقال فایل مستقیماً از مرورگر به فضای خصوصی انجام می‌شود.</p>
+              <p className="mt-2 text-[10px] leading-5 text-outline">حداکثر حجم ۲۵۰ مگابایت است. فایل GLB باید هندسه و بافت‌ها را داخل خودش داشته باشد؛ فایل‌های وابسته خارجی پذیرفته نمی‌شوند. فایل بخش‌بخش (هر بخش ۱ مگابایت) و با ادامه‌ی خودکار پس از قطع شدن اینترنت ارسال می‌شود.</p>
               {(uploading || uploadProgress > 0 || uploadError) && (
                 <div className="mt-3 rounded-lg bg-surface-container p-3">
                   <div className="mb-1 flex justify-between gap-3 text-[10px] text-on-surface-variant">
@@ -538,7 +600,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                 {uploading ? (uploadStage === "uploading" ? "در حال بارگذاری فایل…" : "در حال اعتبارسنجی و ثبت نهایی…") : hasActiveJob ? "یک عملیات دیگر برای این محصول در جریان است" : pendingImportForSelection ? "تلاش مجدد ثبت نهایی (بدون بارگذاری دوباره)" : "بارگذاری GLB و ارسال برای بازبینی"}
               </button>
               {uploading && uploadStage === "uploading" && <button type="button" onClick={() => { uploadCancelledRef.current = true; uploadAbortRef.current?.abort(); }} className="rounded-xl border border-error px-3 py-2.5 text-[10px] text-error">لغو بارگذاری</button>}
-              {(glbFile || pendingImportForSelection) && <button type="button" onClick={() => { setGlbFile(null); setPendingImport(null); setUploadError(null); uploadProgressRef.current = 0; setUploadProgress(0); if (glbInputRef.current) glbInputRef.current.value = ""; }} className="rounded-xl border border-outline-variant px-3 py-2.5 text-[10px] text-outline">لغو فایل انتخاب‌شده</button>}
+              {(glbFile || pendingImportForSelection) && <button type="button" onClick={() => { discardUploadResume(); setGlbFile(null); setPendingImport(null); setUploadError(null); uploadProgressRef.current = 0; setUploadProgress(0); if (glbInputRef.current) glbInputRef.current.value = ""; }} className="rounded-xl border border-outline-variant px-3 py-2.5 text-[10px] text-outline">لغو فایل انتخاب‌شده</button>}
             </div>
           </section>
 

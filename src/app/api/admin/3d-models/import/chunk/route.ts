@@ -5,7 +5,8 @@ import { getCurrentUser } from "@/lib/session";
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-const CHUNK_BYTES = 3 * 1024 * 1024;
+// Small slices: finish reliably even on very slow upstream connections.
+const CHUNK_BYTES = 1024 * 1024;
 const MAX_GLB_BYTES = 250 * 1024 * 1024;
 const MAX_CHUNKS = Math.ceil(MAX_GLB_BYTES / CHUNK_BYTES);
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
