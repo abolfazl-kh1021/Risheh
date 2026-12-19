@@ -10,8 +10,9 @@ import { useToast } from "@/hooks/use-toast";
 
 
 // GLB upload tuning: chunked upload + stall watchdog + automatic retry.
-// Vercel recommends multipart for files above 100 MB. 20–50 MB GLBs use a single direct browser upload.
-const MULTIPART_THRESHOLD_BYTES = 100 * 1024 * 1024;
+// Use a direct upload first for mid-sized GLBs, then automatically fall back to multipart on retry.
+// Multipart uploads split the file into independently retried parts, avoiding a single long PUT.
+const MULTIPART_THRESHOLD_BYTES = 5 * 1024 * 1024;
 const UPLOAD_STALL_NOTE_MS = 20_000;
 const UPLOAD_STALL_ABORT_MS = 75_000;
 const MAX_UPLOAD_ATTEMPTS = 3;
@@ -199,7 +200,8 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
               clientPayload: JSON.stringify(session),
               // Chunked (8 MB parts, parallel, each part retried on its own).
               // A single PUT restarts from 0% whenever the connection hiccups.
-              multipart: glbFile.size > MULTIPART_THRESHOLD_BYTES,
+              // If the first direct attempt stalls or fails, switch to multipart on the next attempt.
+              multipart: glbFile.size > MULTIPART_THRESHOLD_BYTES && attempt > 1,
               abortSignal: controller.signal,
               onUploadProgress: ({ percentage, loaded, total }) => {
                 lastProgressAt = Date.now();
