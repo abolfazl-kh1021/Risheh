@@ -240,6 +240,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
         setUploadProgress(uploadProgressRef.current);
       }
 
+      setUploadStage("finalizing");
       uploadProgressRef.current = Math.max(uploadProgressRef.current, 95);
       setUploadProgress(uploadProgressRef.current);
 
