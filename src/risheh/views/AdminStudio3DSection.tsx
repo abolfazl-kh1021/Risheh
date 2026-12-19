@@ -8,6 +8,13 @@ import type { AppData, ArtworkDTO } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/hooks/use-toast";
 
+
+// GLB upload tuning: chunked upload + stall watchdog + automatic retry.
+const MULTIPART_THRESHOLD_BYTES = 5 * 1024 * 1024;
+const UPLOAD_STALL_NOTE_MS = 20_000;
+const UPLOAD_STALL_ABORT_MS = 75_000;
+const MAX_UPLOAD_ATTEMPTS = 3;
+
 type Props = { data: AppData; refresh: () => void; navigate: (to: string) => void };
 type ModelRow = {
   id: string;
@@ -64,6 +71,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
   const [uploadNote, setUploadNote] = useState<string | null>(null);
   const [uploadBytes, setUploadBytes] = useState<{ done: number; total: number } | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
+  const uploadCancelledRef = useRef(false);
   const uploadProgressRef = useRef(0);
   const [glbFile, setGlbFile] = useState<File | null>(null);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
@@ -159,29 +167,70 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
         };
         const pathname = "risheh/studio/3d-models/" + session.fileId + "/tripo-model.glb";
         setUploadStage("uploading");
-        const controller = new AbortController();
-        uploadAbortRef.current = controller;
-        await upload(pathname, glbFile, {
-          access: "private",
-          handleUploadUrl: "/api/admin/3d-models/import/upload",
-          contentType: "model/gltf-binary",
-          clientPayload: JSON.stringify(session),
-          // Use Vercel's built-in multipart retry flow for large GLB files.
-          multipart: glbFile.size > 100 * 1024 * 1024,
-          abortSignal: controller.signal,
-          onUploadProgress: ({ percentage, loaded, total }) => {
-            const safePercentage = Number.isFinite(percentage)
-              ? Math.max(0, Math.min(100, percentage))
-              : 0;
-            const visiblePercentage = Math.min(90, Math.round(safePercentage * 0.9));
-            // Multipart retries may reset an individual part's byte counter.
-            // Never let the visible progress move backwards.
-            uploadProgressRef.current = Math.max(uploadProgressRef.current, visiblePercentage);
-            setUploadProgress(uploadProgressRef.current);
-            setUploadBytes({ done: loaded, total });
-            setUploadNote(null);
-          },
-        });
+        uploadCancelledRef.current = false;
+        let uploadDone = false;
+        for (let attempt = 1; attempt <= MAX_UPLOAD_ATTEMPTS && !uploadDone; attempt++) {
+          const controller = new AbortController();
+          uploadAbortRef.current = controller;
+          let stalled = false;
+          let lastProgressAt = Date.now();
+          if (attempt > 1) {
+            // Honest progress for a fresh attempt instead of a stale, higher value.
+            uploadProgressRef.current = 0;
+            setUploadProgress(0);
+            setUploadBytes(null);
+          }
+          // Watchdog: a stalled connection must not hang forever.
+          const watchdog = window.setInterval(() => {
+            const idle = Date.now() - lastProgressAt;
+            if (idle > UPLOAD_STALL_ABORT_MS) {
+              stalled = true;
+              controller.abort();
+            } else if (idle > UPLOAD_STALL_NOTE_MS) {
+              setUploadNote("اتصال کند یا قطع شده است. اگر ادامه پیدا نکند، بارگذاری خودکار دوباره شروع می‌شود (تلاش " + attempt + " از " + MAX_UPLOAD_ATTEMPTS + ").");
+            }
+          }, 2000);
+          try {
+            await upload(pathname, glbFile, {
+              access: "private",
+              handleUploadUrl: "/api/admin/3d-models/import/upload",
+              contentType: "model/gltf-binary",
+              clientPayload: JSON.stringify(session),
+              // Chunked (8 MB parts, parallel, each part retried on its own).
+              // A single PUT restarts from 0% whenever the connection hiccups.
+              multipart: glbFile.size > MULTIPART_THRESHOLD_BYTES,
+              abortSignal: controller.signal,
+              onUploadProgress: ({ percentage, loaded, total }) => {
+                lastProgressAt = Date.now();
+                const safePercentage = Number.isFinite(percentage)
+                  ? Math.max(0, Math.min(100, percentage))
+                  : 0;
+                const visiblePercentage = Math.min(90, Math.round(safePercentage * 0.9));
+                // Part retries may reset an individual part's byte counter.
+                // Never let the visible progress move backwards within one attempt.
+                uploadProgressRef.current = Math.max(uploadProgressRef.current, visiblePercentage);
+                setUploadProgress(uploadProgressRef.current);
+                setUploadBytes({ done: loaded, total });
+                setUploadNote(null);
+              },
+            });
+            uploadDone = true;
+          } catch (uploadErr) {
+            if (uploadCancelledRef.current) {
+              throw new DOMException("Upload cancelled", "AbortError");
+            }
+            const text = uploadErr instanceof Error ? uploadErr.message : "";
+            const isNetworkIssue = stalled || /network|fetch|timeout|timed out|aborted|unknown|load failed/i.test(text);
+            if (!isNetworkIssue || attempt >= MAX_UPLOAD_ATTEMPTS) {
+              throw stalled
+                ? new Error("اتصال به فضای ذخیره‌سازی قطع شد و پس از چند تلاش برقرار نشد. اینترنت/VPN را بررسی کن و دوباره امتحان کن.")
+                : uploadErr;
+            }
+            setUploadNote("ارتباط قطع شد؛ در حال تلاش مجدد (" + (attempt + 1) + " از " + MAX_UPLOAD_ATTEMPTS + ")…");
+          } finally {
+            window.clearInterval(watchdog);
+          }
+        }
         uploadAbortRef.current = null;
 
         blobUploaded = true;
@@ -483,7 +532,7 @@ export function AdminStudio3DSection({ data, refresh, navigate }: Props) {
                 <MSymbol name="cloud_upload" size={17} />
                 {uploading ? (uploadStage === "uploading" ? "در حال بارگذاری فایل…" : "در حال اعتبارسنجی و ثبت نهایی…") : hasActiveJob ? "یک عملیات دیگر برای این محصول در جریان است" : pendingImportForSelection ? "تلاش مجدد ثبت نهایی (بدون بارگذاری دوباره)" : "بارگذاری GLB و ارسال برای بازبینی"}
               </button>
-              {uploading && uploadStage === "uploading" && <button type="button" onClick={() => uploadAbortRef.current?.abort()} className="rounded-xl border border-error px-3 py-2.5 text-[10px] text-error">لغو بارگذاری</button>}
+              {uploading && uploadStage === "uploading" && <button type="button" onClick={() => { uploadCancelledRef.current = true; uploadAbortRef.current?.abort(); }} className="rounded-xl border border-error px-3 py-2.5 text-[10px] text-error">لغو بارگذاری</button>}
               {(glbFile || pendingImportForSelection) && <button type="button" onClick={() => { setGlbFile(null); setPendingImport(null); setUploadError(null); uploadProgressRef.current = 0; setUploadProgress(0); if (glbInputRef.current) glbInputRef.current.value = ""; }} className="rounded-xl border border-outline-variant px-3 py-2.5 text-[10px] text-outline">لغو فایل انتخاب‌شده</button>}
             </div>
           </section>
