@@ -1,19 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { randomUUID } from "node:crypto";
-import { del, get, put } from "@vercel/blob";
+import { del, get } from "@vercel/blob";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { checkProduct3dEligibility } from "@/lib/3d/permissions";
-import { uploadStudioBinary, deleteStudioBinaryBlob } from "@/lib/studio-binary-storage";
+import { GLB_UUID, MAX_GLB_BYTES, glbChunkCount } from "@/lib/3d/glbUpload";
+import { assembleGlb, blobSize, deleteChunks, glbPath, storedChunks, sweepStaleChunks } from "@/lib/3d/glbChunkStore";
 
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
-const MAX_GLB_BYTES = 250 * 1024 * 1024;
-// Small slices: finish reliably even on very slow upstream connections.
-const CHUNK_BYTES = 1024 * 1024;
-const MAX_CHUNKS = Math.ceil(MAX_GLB_BYTES / CHUNK_BYTES);
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const GLB_MAGIC = 0x46546c67;
 const JSON_CHUNK = 0x4e4f534a;
 const BIN_CHUNK = 0x004e4942;
@@ -209,10 +204,10 @@ export async function POST(req: NextRequest) {
   const chunkCount = Number(body?.chunkCount);
   const totalBytes = Number(body?.totalBytes);
 
-  if (!productId || !UUID_PATTERN.test(modelId) || !UUID_PATTERN.test(fileId) ||
+  if (!productId || !GLB_UUID.test(modelId) || !GLB_UUID.test(fileId) ||
       !Number.isInteger(imageIndex) || imageIndex < 0 || !Number.isSafeInteger(totalBytes) ||
       totalBytes < 20 || totalBytes > MAX_GLB_BYTES || !Number.isInteger(chunkCount) ||
-      chunkCount !== Math.ceil(totalBytes / CHUNK_BYTES) || chunkCount > MAX_CHUNKS) {
+      chunkCount !== glbChunkCount(totalBytes)) {
     return NextResponse.json({ ok: false, error: "اطلاعات نهایی‌سازی فایل معتبر نیست." }, { status: 400 });
   }
 
@@ -254,104 +249,23 @@ export async function POST(req: NextRequest) {
   });
   if (active) return NextResponse.json({ ok: false, error: "برای این محصول یک عملیات سه‌بعدی در حال اجراست." }, { status: 409 });
 
-  const blobPathname = "risheh/studio/3d-models/" + fileId + "/tripo-model.glb";
-  const chunkPath = (index: number) => "risheh/studio/3d-models/" + fileId + "/chunks/" + index + ".part";
+  const blobPathname = glbPath(fileId);
   try {
-    // Assemble small private chunks into the final private GLB using a streaming reader.
-    const existing = await get(blobPathname, { access: "private", useCache: false }).catch(() => null);
-    if (!existing || existing.statusCode !== 200 || Number(existing.blob.size) !== totalBytes) {
-      if (existing?.statusCode === 200) await del(blobPathname).catch(() => undefined);
-      let chunkProblem: string | null = null;
-      let currentIndex = 0;
-      let currentReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-      let written = 0;
-      const assembled = new ReadableStream<Uint8Array>({
-        async pull(controller) {
-          try {
-            while (true) {
-              if (!currentReader) {
-                if (currentIndex >= chunkCount) {
-                  if (written !== totalBytes) throw new Error("حجم نهایی قطعه‌ها با حجم فایل مطابقت ندارد.");
-                  controller.close();
-                  return;
-                }
-                const part = await get(chunkPath(currentIndex), { access: "private", useCache: false });
-                const expected = Math.min(CHUNK_BYTES, totalBytes - currentIndex * CHUNK_BYTES);
-                if (!part || part.statusCode !== 200 || !part.stream || Number(part.blob.size) !== expected) {
-                  chunkProblem = "قطعه " + (currentIndex + 1) + " ناقص یا موجود نیست.";
-                  throw new Error(chunkProblem);
-                }
-                currentReader = part.stream.getReader();
-              }
-              const result = await currentReader.read();
-              if (result.done) {
-                currentReader.releaseLock();
-                currentReader = null;
-                currentIndex += 1;
-                continue;
-              }
-              if (result.value?.byteLength) {
-                written += result.value.byteLength;
-                if (written > totalBytes) throw new Error("حجم قطعه‌های دریافتی بیش از مقدار اعلام‌شده است.");
-                controller.enqueue(result.value);
-                return;
-              }
-            }
-          } catch (error) { controller.error(error); }
-        },
-        async cancel() {
-          if (currentReader) await currentReader.cancel().catch(() => undefined);
-        },
-      });
-      try {
-        await put(blobPathname, assembled, {
-          access: "private", addRandomSuffix: false, allowOverwrite: true,
-          contentType: "model/gltf-binary", multipart: true,
-        });
-      } catch (putError) {
-        // Another request (double click / earlier attempt) may have finished the
-        // job and removed the slices meanwhile. Use its result instead of failing.
-        const finished = await get(blobPathname, { access: "private", useCache: false }).catch(() => null);
-        const finishedOk = Boolean(finished && finished.statusCode === 200 && Number(finished.blob.size) === totalBytes);
-        if (!finishedOk) {
-          if (chunkProblem) {
-            const created = await db.product3DModel.findUnique({ where: { id: modelId }, select: { id: true, version: true, status: true } });
-            if (created) {
-              return NextResponse.json({ ok: true, id: created.id, version: created.version, status: created.status, message: "این مدل قبلاً وارد ریشه شده است." }, { headers: { "Cache-Control": "no-store" } });
-            }
-            console.warn("[admin-3d-import] slices missing", { fileId, problem: chunkProblem });
-            return NextResponse.json({ ok: false, error: chunkProblem + " فایل ناقص ذخیره شده؛ آن را دوباره انتخاب و بارگذاری کن." }, { status: 409 });
-          }
-          throw putError;
-        }
+    if ((await blobSize(blobPathname)) !== totalBytes) {
+      const stored = await storedChunks(fileId, totalBytes);
+      if (stored.length !== chunkCount) {
+        return NextResponse.json({
+          ok: false, code: "MISSING_CHUNKS",
+          error: (chunkCount - stored.length) + " قطعه هنوز روی سرور نیست.",
+        }, { status: 409 });
       }
-      const assembledCheck = await get(blobPathname, { access: "private", useCache: false });
-      if (!assembledCheck || assembledCheck.statusCode !== 200 || Number(assembledCheck.blob.size) !== totalBytes) {
-        await del(blobPathname).catch(() => undefined);
-        throw new Error("بررسی اندازه فایل نهایی پس از سرهم‌سازی ناموفق بود.");
-      }
+      await assembleGlb(fileId, totalBytes);
     }
-    const cleanupChunks = () =>
-      Promise.all(Array.from({ length: chunkCount }, (_, index) => del(chunkPath(index)).catch(() => undefined)));
     const blob = await get(blobPathname, { access: "private", useCache: false });
     if (!blob || blob.statusCode !== 200 || !blob.stream) {
-      return NextResponse.json({ ok: false, error: "فایل بارگذاری‌شده در فضای خصوصی ریشه پیدا نشد؛ بارگذاری را دوباره انجام بده." }, { status: 404 });
+      throw new Error("فایل نهایی در فضای خصوصی خوانده نشد؛ دوباره تلاش کن.");
     }
-    if (typeof blob.blob.size === "number" && blob.blob.size > MAX_GLB_BYTES) {
-      await del(blobPathname).catch(() => undefined);
-      return NextResponse.json({ ok: false, error: "حجم فایل ذخیره‌شده از سقف ۲۵۰ مگابایت بیشتر است." }, { status: 413 });
-    }
-    const byteSize = Number(blob.blob.size);
-    console.info("[admin-3d-import] private GLB metadata received", {
-      productId,
-      modelId,
-      fileId,
-      byteSize,
-    });
-    if (!Number.isSafeInteger(byteSize) || byteSize <= 0 || byteSize > MAX_GLB_BYTES) {
-      await del(blobPathname).catch(() => undefined);
-      return NextResponse.json({ ok: false, error: "حجم فایل باید بیشتر از صفر و حداکثر ۲۵۰ مگابایت باشد." }, { status: 413 });
-    }
+    const byteSize = totalBytes; // verified against Blob metadata above
 
     let stats: GlbStats;
     try {
@@ -364,7 +278,7 @@ export async function POST(req: NextRequest) {
         reason: error instanceof Error ? error.message : String(error),
       });
       await del(blobPathname).catch(() => undefined);
-      await cleanupChunks();
+      await deleteChunks(fileId, chunkCount);
       return NextResponse.json({
         ok: false,
         error: error instanceof Error ? error.message : "اعتبارسنجی فایل GLB ناموفق بود.",
@@ -438,7 +352,8 @@ export async function POST(req: NextRequest) {
       return created;
     });
 
-    await cleanupChunks();
+    await deleteChunks(fileId, chunkCount);
+    await sweepStaleChunks();
     return NextResponse.json({
       ok: true,
       id: row.id,
@@ -450,6 +365,11 @@ export async function POST(req: NextRequest) {
     }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("[admin-3d-import] failed:", error);
+    // A concurrent request may have registered this model already.
+    const done = await db.product3DModel.findUnique({
+      where: { id: modelId }, select: { id: true, version: true, status: true },
+    }).catch(() => null);
+    if (done) return NextResponse.json({ ok: true, ...done, message: "این مدل قبلاً وارد ریشه شده است." });
     const message = error instanceof Error ? error.message : "واردکردن مدل سه‌بعدی ناموفق بود.";
     // Keep an already-uploaded blob after transient database/storage failures so
     // the admin can retry finalization without uploading the GLB again.

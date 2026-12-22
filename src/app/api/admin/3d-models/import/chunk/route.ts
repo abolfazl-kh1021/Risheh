@@ -1,60 +1,70 @@
-import { del, put } from "@vercel/blob";
+import { put } from "@vercel/blob";
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/session";
+import { GLB_CHUNK_BYTES, GLB_MAX_CHUNKS, GLB_UUID, MAX_GLB_BYTES } from "@/lib/3d/glbUpload";
+import { blobSize, chunkPath, deleteChunks, glbPath, storedChunks } from "@/lib/3d/glbChunkStore";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
-// Small slices: finish reliably even on very slow upstream connections.
-const CHUNK_BYTES = 1024 * 1024;
-const MAX_GLB_BYTES = 250 * 1024 * 1024;
-const MAX_CHUNKS = Math.ceil(MAX_GLB_BYTES / CHUNK_BYTES);
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const reply = (body: object, status = 200) =>
+  NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
 
-function chunkPath(fileId: string, index: number) {
-  return "risheh/studio/3d-models/" + fileId + "/chunks/" + index + ".part";
+async function guard(req: NextRequest): Promise<{ fileId: string } | NextResponse> {
+  const user = await getCurrentUser();
+  if (!user || user.role !== "ADMIN") return reply({ ok: false, error: "دسترسی مدیریتی لازم است." }, 403);
+  const fileId = req.nextUrl.searchParams.get("fileId") || "";
+  if (!GLB_UUID.test(fileId)) return reply({ ok: false, error: "شناسه فایل معتبر نیست." }, 400);
+  return { fileId };
 }
 
-async function isAdmin() {
-  const user = await getCurrentUser();
-  return Boolean(user && user.role === "ADMIN");
+/** Resume support: which parts does the server already have? */
+export async function GET(req: NextRequest) {
+  const auth = await guard(req);
+  if (auth instanceof NextResponse) return auth;
+  const total = Number(req.nextUrl.searchParams.get("total"));
+  if (!Number.isSafeInteger(total) || total < 20 || total > MAX_GLB_BYTES) {
+    return reply({ ok: false, error: "حجم فایل معتبر نیست." }, 400);
+  }
+  try {
+    const assembled = (await blobSize(glbPath(auth.fileId))) === total;
+    return reply({ ok: true, assembled, stored: assembled ? [] : await storedChunks(auth.fileId, total) });
+  } catch (error) {
+    console.error("[admin-3d-chunk] status failed", error);
+    return reply({ ok: false, error: "خواندن وضعیت بارگذاری ناموفق بود." }, 502);
+  }
 }
 
 export async function POST(req: NextRequest) {
-  if (!(await isAdmin())) return NextResponse.json({ ok: false, error: "دسترسی مدیریتی لازم است." }, { status: 403 });
-  const fileId = req.nextUrl.searchParams.get("fileId") || "";
+  const auth = await guard(req);
+  if (auth instanceof NextResponse) return auth;
   const index = Number(req.nextUrl.searchParams.get("index"));
-  const count = Number(req.nextUrl.searchParams.get("count"));
-  if (!UUID_PATTERN.test(fileId) || !Number.isInteger(index) || !Number.isInteger(count) || count < 1 || count > MAX_CHUNKS || index < 0 || index >= count) {
-    return NextResponse.json({ ok: false, error: "شناسه یا شماره قطعه معتبر نیست." }, { status: 400 });
-  }
-  const declaredHeader = req.headers.get("content-length");
-  const declaredLength = declaredHeader === null ? null : Number(declaredHeader);
-  if (declaredLength !== null && (!Number.isSafeInteger(declaredLength) || declaredLength < 1 || declaredLength > CHUNK_BYTES)) {
-    return NextResponse.json({ ok: false, error: "اندازه قطعه ارسالی معتبر نیست." }, { status: 413 });
+  const size = Number(req.nextUrl.searchParams.get("size"));
+  if (!Number.isInteger(index) || index < 0 || index >= GLB_MAX_CHUNKS ||
+      !Number.isInteger(size) || size < 1 || size > GLB_CHUNK_BYTES) {
+    return reply({ ok: false, error: "شماره یا اندازه قطعه معتبر نیست." }, 400);
   }
   try {
-    const bytes = new Uint8Array(await req.arrayBuffer());
-    if (!bytes.byteLength || bytes.byteLength > CHUNK_BYTES || (declaredLength !== null && bytes.byteLength !== declaredLength)) {
-      return NextResponse.json({ ok: false, error: "اندازه واقعی قطعه با مقدار اعلام‌شده مطابقت ندارد." }, { status: 400 });
-    }
-    await put(chunkPath(fileId, index), bytes, {
+    const bytes = Buffer.from(await req.arrayBuffer());
+    // 408 = truncated in transit, so the browser retries this part.
+    if (bytes.byteLength !== size) return reply({ ok: false, error: "قطعه ناقص دریافت شد." }, 408);
+    await put(chunkPath(auth.fileId, index), bytes, {
       access: "private", addRandomSuffix: false, allowOverwrite: true, contentType: "application/octet-stream",
     });
-    return NextResponse.json({ ok: true, index, bytes: bytes.byteLength }, { headers: { "Cache-Control": "no-store" } });
+    return reply({ ok: true });
   } catch (error) {
-    console.error("[admin-3d-chunk] store failed", { fileId, index, message: error instanceof Error ? error.message : "unknown" });
-    return NextResponse.json({ ok: false, error: "ذخیره قطعه در فضای خصوصی ناموفق بود." }, { status: 502 });
+    console.error("[admin-3d-chunk] store failed", { fileId: auth.fileId, index, error: String(error) });
+    return reply({ ok: false, error: "ذخیره قطعه در فضای خصوصی ناموفق بود." }, 502);
   }
 }
 
 export async function DELETE(req: NextRequest) {
-  if (!(await isAdmin())) return NextResponse.json({ ok: false, error: "دسترسی مدیریتی لازم است." }, { status: 403 });
-  const fileId = req.nextUrl.searchParams.get("fileId") || "";
+  const auth = await guard(req);
+  if (auth instanceof NextResponse) return auth;
   const count = Number(req.nextUrl.searchParams.get("count"));
-  if (!UUID_PATTERN.test(fileId) || !Number.isInteger(count) || count < 1 || count > MAX_CHUNKS) {
-    return NextResponse.json({ ok: false, error: "شناسه یا تعداد قطعه معتبر نیست." }, { status: 400 });
+  if (!Number.isInteger(count) || count < 1 || count > GLB_MAX_CHUNKS) {
+    return reply({ ok: false, error: "تعداد قطعه معتبر نیست." }, 400);
   }
-  await Promise.all(Array.from({ length: count }, (_, index) => del(chunkPath(fileId, index)).catch(() => undefined)));
-  return NextResponse.json({ ok: true });
+  await deleteChunks(auth.fileId, count);
+  return reply({ ok: true });
 }
